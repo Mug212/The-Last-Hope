@@ -1,0 +1,164 @@
+import { actions, defaultKeys, saveSettings, type Action, type Settings } from '../core/settings';
+import { canKeepCtrl, toggleFullscreen } from '../core/safe';
+import { keyName, type Input } from '../core/input';
+import type { Sim } from '../sim/sim';
+import { DEG } from '../sim/math';
+
+type Kids = (Node | string)[];
+export const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> & { cls?: string } = {}, ...kids: Kids): HTMLElementTagNameMap[K] => {
+  const n = document.createElement(tag); const { cls, ...rest } = props; Object.assign(n, rest); if (cls) n.className = cls; n.append(...kids); return n;
+};
+
+export interface UiHooks { play(): void; resume(): void; quit(): void; changed(): void }
+
+/** Menus are plain HTML: readable by screen readers, usable by keyboard, never drawn on the canvas. */
+export class Ui {
+  readonly hud: Hud;
+  private main: HTMLElement; private pause: HTMLElement; private settings: HTMLElement; private controls: HTMLElement; private fatal: HTMLElement;
+  private bar: HTMLElement; private status: HTMLElement; private playBtn: HTMLButtonElement; private pauseTitle: HTMLElement; private pauseNote: HTMLElement; private resumeBtn: HTMLButtonElement;
+  private from: 'main' | 'pause' = 'main';
+  private black = el('div', { cls: 'black' });
+
+  constructor(private root: HTMLElement, private s: Settings, private input: Input, private hooks: UiHooks) {
+    this.hud = new Hud(s);
+    this.bar = el('i'); this.status = el('div', {}, 'Preparing the range');
+    const track = el('div', { cls: 'bar' }, this.bar);
+    this.playBtn = el('button', { type: 'button', disabled: true, onclick: () => hooks.play() }, 'Enter the range');
+    this.main = this.screen('menu', el('h1', {}, 'COLD PERIMETER'),
+      el('p', { cls: 'lead' }, 'Phase 1. A grey-box range and climbing yard, four weapons, no enemies. Does shooting feel right?'),
+      el('div', { cls: 'nav' }, this.playBtn, this.btn('Controls', () => this.open('controls', 'main')), this.btn('Settings', () => this.open('settings', 'main'))),
+      el('div', { cls: 'foot' }, track, this.status));
+    this.pauseTitle = el('h2', {}, 'Paused'); this.pauseNote = el('p', { cls: 'lead', textContent: '' });
+    this.resumeBtn = this.btn('Resume', () => hooks.resume());
+    this.pause = this.screen('menu', this.pauseTitle, this.pauseNote,
+      el('div', { cls: 'nav' }, this.resumeBtn, this.btn('Controls', () => this.open('controls', 'pause')), this.btn('Settings', () => this.open('settings', 'pause')), this.btn('Leave the range', () => hooks.quit())));
+    this.settings = this.buildSettings(); this.controls = this.buildControls();
+    this.fatal = el('div', { cls: 'screen block', hidden: true });
+    root.append(this.hud.root, this.black, this.main, this.pause, this.settings, this.controls, this.fatal);
+    this.show('main');
+  }
+
+  private btn(text: string, onclick: () => void): HTMLButtonElement { return el('button', { type: 'button', onclick }, text); }
+  private screen(cls: string, ...kids: Kids): HTMLElement { return el('div', { cls: `screen ${cls}`, hidden: true }, el('div', { cls: 'col' }, ...kids)); }
+
+  show(what: 'main' | 'pause' | 'none'): void {
+    this.main.hidden = what !== 'main'; this.pause.hidden = what !== 'pause'; this.settings.hidden = this.controls.hidden = true; this.hud.root.hidden = what !== 'none';
+    if (what !== 'none') { this.from = what; (what === 'main' ? this.playBtn : this.resumeBtn).focus({ preventScroll: true }); }
+  }
+  private open(what: 'settings' | 'controls', from: 'main' | 'pause'): void {
+    this.from = from; this.main.hidden = this.pause.hidden = true; const p = what === 'settings' ? this.settings : this.controls; p.hidden = false; p.querySelector<HTMLElement>('input, button, select')?.focus({ preventScroll: true });
+  }
+  progress(f: number, text: string): void { this.bar.style.width = `${Math.round(f * 100)}%`; this.status.textContent = text; this.bar.parentElement!.hidden = f >= 1; if (f >= 1) this.playBtn.disabled = false; }
+  busy(on: boolean): void { this.playBtn.disabled = on; if (on) this.status.textContent = 'Loading sound'; else this.status.textContent = 'Ready. Headphones help.'; }
+  pauseReason(title: string, note = '', canResume = true): void { this.pauseTitle.textContent = title; this.pauseNote.textContent = note; this.pauseNote.hidden = !note; this.resumeBtn.disabled = !canResume; }
+  fade(on: boolean): void { this.black.classList.toggle('on', on); }
+  stop(title: string, text: string): void { this.fatal.replaceChildren(el('div', {}, el('h2', {}, title), el('p', {}, text))); this.fatal.hidden = false; this.main.hidden = true; }
+
+  private save(): void { saveSettings(this.s); this.hooks.changed(); }
+
+  private buildSettings(): HTMLElement {
+    const rows = el('div', { cls: 'rows' }), s = this.s as unknown as Record<string, unknown>;
+    const range = (k: keyof Settings, label: string, min: number, max: number, step: number, fmt: (v: number) => string): void => {
+      const id = `set-${k}`, out = el('output', {}, fmt(s[k] as number));
+      const i = el('input', { type: 'range', id, min: `${min}`, max: `${max}`, step: `${step}`, value: `${s[k] as number}`, oninput: () => { s[k] = Number(i.value); out.textContent = fmt(Number(i.value)); this.save(); } });
+      rows.append(el('div', { cls: 'row' }, el('label', { htmlFor: id }, label), i, out));
+    };
+    const pick = (k: keyof Settings, label: string, opts: [string, string][]): void => {
+      const id = `set-${k}`, i = el('select', { id, onchange: () => { s[k] = i.value; this.save(); } }, ...opts.map(([v, t]) => el('option', { value: v, selected: s[k] === v }, t)));
+      rows.append(el('div', { cls: 'row' }, el('label', { htmlFor: id }, label), i));
+    };
+    const pct = (v: number): string => `${Math.round(v * 100)}%`, x = (v: number): string => v.toFixed(2);
+    range('sensitivity', 'Mouse sensitivity', 0.1, 4, 0.05, x); range('scopeSensitivity', 'Sensitivity when aiming', 0.2, 3, 0.05, x);
+    range('fov', 'Field of view', 60, 110, 1, (v) => `${v}°`); range('volume', 'Volume', 0, 1, 0.01, pct); range('bob', 'Head movement', 0, 1, 0.05, pct);
+    pick('quality', 'Graphics', [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']]); pick('aim', 'Aim', [['hold', 'Hold'], ['toggle', 'Press']]); pick('crouch', 'Crouch', [['toggle', 'Press'], ['hold', 'Hold']]); pick('lean', 'Lean', [['hold', 'Hold'], ['toggle', 'Press']]); pick('invert', 'Look up and down', [['off', 'Normal'], ['on', 'Inverted']]);
+    const full = el('button', { type: 'button', cls: 'key', onclick: () => { void toggleFullscreen().then((on) => { full.textContent = on ? 'Leave' : 'Enter'; }); } }, 'Enter');
+    rows.append(el('div', { cls: 'row' }, el('span', {}, 'Fullscreen'), full));
+    return this.wide('Settings', rows);
+  }
+
+  private buildControls(): HTMLElement {
+    const rows = el('div', { cls: 'rows' }), note = el('p', { cls: 'note' }), btns = new Map<Action, HTMLButtonElement>();
+    const paint = (): void => { for (const [a, b] of btns) { b.textContent = keyName(this.s.keys[a]); b.classList.remove('wait'); } };
+    for (const [a, label] of Object.entries(actions) as [Action, string][]) {
+      const b = el('button', { type: 'button', cls: 'key', onclick: () => {
+        paint(); b.textContent = 'Press a key'; b.classList.add('wait'); note.textContent = '';
+        this.input.capture = (code) => {
+          if (code === 'Escape') { paint(); return; }
+          const other = (Object.keys(this.s.keys) as Action[]).find((k) => k !== a && this.s.keys[k] === code);
+          if (other) { this.s.keys[other] = this.s.keys[a]; note.textContent = `${keyName(code)} was "${actions[other]}". The two have swapped.`; }
+          this.s.keys[a] = code;
+          if (code.startsWith('Control')) note.textContent = canKeepCtrl() ? 'Ctrl with W closes the tab in a normal window. Use Ctrl only in fullscreen.' : 'This browser closes the tab on Ctrl with W. Another key is safer.';
+          paint(); this.save();
+        };
+      } });
+      b.setAttribute('aria-label', `Change key for ${label}`); btns.set(a, b);
+      rows.append(el('div', { cls: 'row' }, el('span', {}, label), b));
+    }
+    rows.append(el('div', { cls: 'row' }, el('span', {}, 'Scope zoom'), el('span', { style: 'text-align:right;color:var(--dim)' } as never, 'Mouse wheel')));
+    paint();
+    const w = this.wide('Controls', rows, note);
+    w.querySelector('.nav')!.append(this.btn('Restore defaults', () => { Object.assign(this.s.keys, defaultKeys); note.textContent = ''; paint(); this.save(); }));
+    return w;
+  }
+  private wide(title: string, ...kids: Kids): HTMLElement { return this.screen('menu wide', el('h2', {}, title), ...kids, el('div', { cls: 'nav' }, this.btn('Back', () => { this.input.capture = null; this.show(this.from); }))); }
+  get element(): HTMLElement { return this.root; }
+}
+
+/** Numbers appear when they change and leave after three seconds. */
+class Hud {
+  readonly root: HTMLElement;
+  private ammo = el('div', { cls: 'ammo' }); private body = el('div', { cls: 'body' }); private prompt = el('div', { cls: 'prompt' }); private hold = el('i'); private scope = el('div', { cls: 'scope', hidden: true });
+  private last = { ammo: '', body: '', prompt: '' };
+  private shown = { ammo: 3, body: 3 };
+  private svg = '';
+  private shadow = { x: 0, y: 0 };
+
+  constructor(private s: Settings) { this.root = el('div', { cls: 'hud', hidden: true }); this.root.append(this.scope, this.ammo, this.body, this.prompt); }
+  poke(): void { this.shown.ammo = this.shown.body = 3; }
+
+  update(sim: Sim, dt: number, fovDeg: number, playing: boolean): void {
+    const a = sim.arms, g = a.current, p = sim.player;
+    const mode = g.def.action === 'auto' ? (g.auto ? 'Auto' : 'Semi') : '';
+    const inMag = g.mag === null ? 'no magazine' : '', n = a.loaded(), spare = g.def.internal ? `${g.loose}` : `${g.pouch.length} mag${g.pouch.length === 1 ? '' : 's'}`;
+    const key = [g.def.id, n, spare, mode, inMag].join();
+    if (key !== this.last.ammo) { this.last.ammo = key; this.shown.ammo = 3; this.ammo.replaceChildren(el('b', { cls: n ? '' : 'empty' }, `${n}`, el('i', {}, spare)), el('span', {}, [g.def.name, mode, inMag].filter(Boolean).join(', '))); }
+    const st = { stand: 'Standing', crouch: 'Crouched', prone: 'Prone' }[p.stance], hp = Math.ceil(p.health);
+    const bkey = [hp, st, p.syringes, p.running, p.tired, p.healing >= 0].join();
+    if (bkey !== this.last.body) { this.last.body = bkey; this.shown.body = 3; this.body.classList.toggle('low', hp <= 35); this.body.replaceChildren(el('b', {}, `${hp}`), el('span', {}, [st, p.running ? 'running' : 'walking', p.tired ? 'out of breath' : ''].filter(Boolean).join(', ')), el('span', {}, p.healing >= 0 ? 'Using a syringe' : `${p.syringes} syringe${p.syringes === 1 ? '' : 's'}`)); }
+    this.shown.ammo -= dt; this.shown.body -= dt;
+    this.ammo.style.opacity = this.shown.ammo > 0 ? '1' : '0'; this.body.style.opacity = this.shown.body > 0 || hp <= 35 ? '1' : '0';
+
+    const f = playing ? sim.focus : null, t = p.traversal, k = this.s.keys;
+    const text = f ? f.label : t === 'ladder' ? 'Let go' : t === 'rappel' ? 'Unclip' : t === 'zip' ? 'Drop' : '', pk = f ? k.interact : k.hop, pkey = text + pk + (f?.hold ?? 0);
+    if (pkey !== this.last.prompt) { this.last.prompt = pkey; this.prompt.replaceChildren(...(text ? [el('kbd', {}, keyName(pk)), el('span', {}, f && f.hold > 0 ? `Hold: ${text.toLowerCase()}` : text), this.hold] : [])); }
+    this.hold.style.width = `${sim.holdT * 100}%`;
+    this.drawScope(sim, fovDeg);
+  }
+
+  /** First focal plane: the marks keep their true size, so one small mark is always one mil. */
+  private drawScope(sim: Sim, fov: number): void {
+    const a = sim.arms, on = a.current.def.sight === 'scope' && a.view.ads > 0.965; this.scope.hidden = !on; if (!on) return;
+    const W = innerWidth, H = innerHeight, R = Math.min(W, H) * 0.47, cx = W / 2, cy = H / 2, mil = (H / 2 / Math.tan((fov * DEG) / 2)) * 0.001;
+    const key = [W, H, fov.toFixed(3), a.zoom.toFixed(2)].join();
+    if (key !== this.svg) {
+      this.svg = key; let m = ''; const max = Math.floor(R / mil), small = mil > 14;
+      for (let i = 1; i <= Math.min(max, 40); i++) {
+        const big = i % 5 === 0, l = big ? 9 : 5; if (!big && mil < 7) continue;
+        m += `M${cx + i * mil} ${cy - l}v${l * 2}M${cx - i * mil} ${cy - l}v${l * 2}M${cx - l} ${cy + i * mil}h${l * 2}M${cx - l} ${cy - i * mil}h${l * 2}`;
+        if (small && i <= 10) m += `M${cx + (i - 0.5) * mil} ${cy - 2.5}v5M${cx - (i - 0.5) * mil} ${cy - 2.5}v5M${cx - 2.5} ${cy + (i - 0.5) * mil}h5`;
+      }
+      let num = ''; for (let i = mil > 26 ? 2 : 5; i <= Math.min(max - 1, 20); i += mil > 26 ? 2 : 5) num += `<text x="${cx + 15}" y="${cy + i * mil + 5}">${i}</text>`;
+      this.scope.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><defs>
+        <radialGradient id="sg" gradientUnits="userSpaceOnUse" cx="${cx}" cy="${cy}" r="${R}"><stop offset=".84" stop-opacity="0"/><stop offset=".97" stop-opacity=".75"/><stop offset="1" stop-opacity="1"/></radialGradient>
+        <mask id="sm"><rect width="${W}" height="${H}" fill="#fff"/><circle cx="${cx}" cy="${cy}" r="${R}" fill="#000"/></mask></defs>
+        <g fill="none" stroke="#07090b" stroke-width="1.4"><path d="${m}"/><path d="M${cx - R} ${cy}H${cx - 3}M${cx + 3} ${cy}H${cx + R}M${cx} ${cy + 3}V${cy + R}M${cx} ${cy - 3}V${cy - R * 0.62}"/></g>
+        <g stroke="#07090b" stroke-width="5"><path d="M${cx - R} ${cy}h${R * 0.3}M${cx + R} ${cy}h${-R * 0.3}M${cx} ${cy + R}v${-R * 0.18}"/></g><circle cx="${cx}" cy="${cy}" r="1.3" fill="#c33"/>
+        <g fill="#07090b" font-size="14" font-family="Saira Condensed" font-weight="600">${num}<text x="${cx + R * 0.56}" y="${cy + R * 0.7}">${a.zoom.toFixed(1)}×</text></g>
+        <rect class="sh" x="${-W}" y="${-H}" width="${W * 3}" height="${H * 3}" fill="url(#sg)"/><rect width="${W}" height="${H}" fill="#030405" mask="url(#sm)"/></svg>`;
+    }
+    // The dark edge slides when the eye and the scope are not in line: recoil, fast turns, the bolt
+    const v = a.view, tx = (v.kickYaw * 900 + v.yaw * 1500) * (R / 400), ty = (v.kickPitch * 900 + v.pitch * 1500 + v.kickBack * 260) * (R / 400);
+    this.shadow.x += (tx - this.shadow.x) * 0.35; this.shadow.y += (ty - this.shadow.y) * 0.35;
+    const sh = this.scope.querySelector<SVGElement>('.sh'); if (sh) sh.setAttribute('transform', `translate(${this.shadow.x.toFixed(1)} ${this.shadow.y.toFixed(1)}) `);
+  }
+}

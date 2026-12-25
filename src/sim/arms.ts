@@ -367,10 +367,11 @@ export class Arms {
 
     const r = d.recoil, i = this.burst < r.pattern.length ? this.burst : r.loop + ((this.burst - r.loop) % (r.pattern.length - r.loop));
     const [up, right] = r.pattern[i]!;
-    const brace = p.stance === 'prone' ? 0.55 : p.stance === 'crouch' ? 0.8 : 1;
+    const glass = d.sight === 'scope' ? 1 + (a.scopeClimb - 1) * v.ads : 1; // so he can watch the round land
+    const brace = glass * (p.stance === 'prone' ? 0.55 : p.stance === 'crouch' ? 0.8 : 1);
     this.targetPitch += up * DEG * brace * (1 + this.rng.spread() * r.random);
     this.targetYaw -= (right + this.rng.spread() * r.random) * DEG * brace;
-    this.kick(r.back, r.rise * (0.6 + 0.4 * brace), r.roll * (1 + this.rng.spread() * 0.4), this.rng.spread() * 1.2);
+    this.kick(r.back, r.rise * (0.6 + 0.4 * Math.min(1, brace / glass)), r.roll * (1 + this.rng.spread() * 0.4), this.rng.spread() * 1.2);
     this.burst++;
 
     this.bus.emit('shot', { weapon: d.id, pos: { ...this.eye }, dir: { ...this.dir }, suppressed: d.suppressed });
@@ -394,7 +395,8 @@ export class Arms {
 
     // Camera climb: quick on the shot, slow back down.
     if (this.sinceShot > Math.max(a.recoverDelay, d.rpm > 0 ? 75 / d.rpm : 0)) {
-      this.targetPitch = damp(this.targetPitch, 0, a.recoverRate, dt); this.targetYaw = damp(this.targetYaw, 0, a.recoverRate, dt);
+      const rate = this.scoped ? a.scopeRecover : a.recoverRate;
+      this.targetPitch = damp(this.targetPitch, 0, rate, dt); this.targetYaw = damp(this.targetYaw, 0, rate, dt);
     }
     v.camPitch = damp(v.camPitch, this.targetPitch, a.camRate, dt);
     v.camYaw = damp(v.camYaw, this.targetYaw, a.camRate, dt);

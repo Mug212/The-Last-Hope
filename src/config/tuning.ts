@@ -30,7 +30,7 @@ export const tuning = {
     lagPerRad: 0.055, lagMaxHip: 1.6, lagMaxAds: 0.35, lagReturn: 11,
     swayStand: 1, swayCrouch: 0.62, swayProne: 0.22, swayMove: 2.4, swayHip: 1.8,
     holdSway: 0.1, breath: 5, breathRecover: 1.4, gaspTime: 2.6, gaspSway: 2.1, tiredSway: 1.4,
-    springK: 430, springC: 25, camRate: 30, recoverDelay: 0.13, recoverRate: 5.5,
+    springK: 430, springC: 25, camRate: 30, recoverDelay: 0.13, recoverRate: 5.5, scopeClimb: 0.3, scopeRecover: 11,
     hipSpread: 0.016, moveSpread: 0.012, wallGap: 0.12, lowerRate: 6.5,
   },
   ballistics: { gravity: 9.81, fullDamageEnergy: 0.72, ricochetDeg: 13, ricochetKeep: 0.32, penLoss: 0.8 },

@@ -4,7 +4,7 @@ import { blank, rig } from './helpers';
 
 describe('the ground holds', () => {
   it('standing still and crossing physics tiles, on ground 1.6 km wide', async () => {
-    const r = await rig(blank());
+    const r = await rig(blank([], [], { zones: [] }));
     let low = 1, high = -1;
     const watch = (ticks: number, set: Partial<Command>): void => {
       for (let i = 0; i < ticks; i++) { r.run(1, i ? {} : set); low = Math.min(low, r.sim.player.pos.y); high = Math.max(high, r.sim.player.pos.y); }

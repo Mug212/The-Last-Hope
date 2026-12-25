@@ -7,7 +7,7 @@ import type { TargetSpec } from '../src/sim/targets';
 
 export const blank = (solids: SolidSpec[] = [], targets: TargetSpec[] = [], extra: Partial<LevelFile> = {}): LevelFile => ({
   name: 'test', title: 'Test', spawn: [0, 0.05, 0], spawnYaw: 0, wind: [0, 0, 0],
-  solids: [{ s: 'box', p: [0, -1, 0], d: [1600, 1, 1600], m: 'concrete' }, ...solids],
+  solids: [{ s: 'box', p: [0, -1, 0], d: [extra.zones ? 1600 : 300, 1, extra.zones ? 1600 : 300], m: 'concrete' }, ...solids],
   stairs: [], ladders: [], ziplines: [], rappels: [], uses: [], targets, signs: [], flags: [], lamps: [], pines: [], zones: [], ...extra,
 });
 
