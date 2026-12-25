@@ -1,0 +1,422 @@
+import type { Bus } from '../core/bus';
+import type { Rng } from '../core/rng';
+import { tuning } from '../config/tuning';
+import { DEG, approach, clamp, damp, dirFromAngles, set, v3 } from './math';
+import type { Player } from './player';
+import { zeroAngle, type Bullets } from './ballistics';
+import { newHit, type BoltStage, type Command, type SimEvents, type StaticWorld, type WeaponId } from './world';
+import { bySlot, weaponList, weapons, type WeaponDef } from './weapons';
+
+export type Chamber = 'live' | 'spent' | 'empty';
+export type ArmsPhase = 'ready' | 'draw' | 'holster' | 'bolt' | 'reload' | 'open' | 'round' | 'close';
+
+export interface Gun {
+  def: WeaponDef; chamber: Chamber;
+  /** Rounds in the fitted magazine, null when it is out of the gun. */
+  mag: number | null;
+  /** Rounds in each spare magazine. */
+  pouch: number[];
+  /** Loose rounds, for an internal magazine. */
+  loose: number;
+  auto: boolean;
+}
+
+/** Values the view reads, copied each tick so rendering can interpolate. Angles in radians. */
+export interface GunView {
+  ads: number; lowered: number; blocked: number;
+  yaw: number; pitch: number;
+  kickBack: number; kickPitch: number; kickRoll: number; kickYaw: number;
+  camPitch: number; camYaw: number;
+  phaseT: number;
+}
+const newView = (): GunView => ({
+  ads: 0, lowered: 0, blocked: 0, yaw: 0, pitch: 0, kickBack: 0, kickPitch: 0, kickRoll: 0, kickYaw: 0, camPitch: 0, camYaw: 0, phaseT: 0,
+});
+
+const STAGES: BoltStage[] = ['lift', 'pull', 'push', 'lock'];
+
+export class Arms {
+  readonly guns: Record<WeaponId, Gun>;
+  current: Gun;
+  phase: ArmsPhase = 'draw';
+  /** Seconds into the phase, or into the bolt stage. */
+  time = 0;
+  stage = 0;
+  reloadEmpty = false;
+  zoom = 4;
+  breath = tuning.aim.breath;
+  holding = false;
+  gasp = 0;
+  shots = 0;
+  aiming = false;
+  readonly view = newView();
+  readonly prev = newView();
+
+  private next: Gun | null = null;
+  private cooldown = 0;
+  private sinceShot = 9;
+  private burst = 0;
+  private fireHeld = false;
+  private queued = false;
+  private lagYaw = 0;
+  private lagPitch = 0;
+  private spring = { back: 0, pitch: 0, roll: 0, yaw: 0 };
+  private targetPitch = 0;
+  private targetYaw = 0;
+  private stageFlags = 0;
+  private clock = 0;
+  private hit = newHit();
+  private eye = v3();
+  private dir = v3();
+
+  constructor(
+    private player: Player, private bullets: Bullets, private world: StaticWorld,
+    private bus: Bus<SimEvents>, private rng: Rng,
+  ) {
+    this.guns = Object.fromEntries(weaponList.map((w) => [w.id, this.fresh(w)])) as Record<WeaponId, Gun>;
+    this.current = this.guns.shepherd;
+  }
+
+  private fresh(def: WeaponDef): Gun {
+    return {
+      def, chamber: 'live', mag: def.internal ? def.mag - 1 : def.mag,
+      pouch: def.internal ? [] : Array.from({ length: def.spare }, () => def.mag),
+      loose: def.internal ? def.spare : 0, auto: def.action === 'auto',
+    };
+  }
+
+  /** Refill everything, as an ammunition crate does. */
+  resupply(): void {
+    for (const g of Object.values(this.guns)) {
+      if (g.def.internal) g.loose = g.def.spare;
+      else g.pouch = Array.from({ length: g.def.spare }, () => g.def.mag);
+    }
+  }
+
+  reset(): void {
+    for (const w of weaponList) Object.assign(this.guns[w.id], this.fresh(w));
+    this.current = this.guns.shepherd; this.next = null;
+    this.phase = 'draw'; this.time = 0; this.cooldown = 0; this.queued = false;
+    this.targetPitch = this.targetYaw = this.lagPitch = this.lagYaw = 0;
+    this.breath = tuning.aim.breath; this.gasp = 0;
+    Object.assign(this.view, newView()); Object.assign(this.prev, newView());
+    this.view.lowered = this.prev.lowered = 1;
+  }
+
+  /** Rounds that can be fired without reloading. */
+  loaded(g: Gun = this.current): number { return (g.mag ?? 0) + (g.chamber === 'live' ? 1 : 0); }
+  spare(g: Gun = this.current): number { return g.def.internal ? g.loose : g.pouch.reduce((a, b) => a + b, 0); }
+  get scoped(): boolean { return this.current.def.sight === 'scope' && this.view.ads > 0.92; }
+
+  /** Pulling down first takes back recoil climb, so the sights stay where the player puts them. */
+  look(cmd: Command): void {
+    const p = this.player;
+    let dy = cmd.yaw, dp = cmd.pitch;
+    this.lagYaw += -cmd.yaw * this.current.def.inertia * tuning.aim.lagPerRad * 10;
+    this.lagPitch += -cmd.pitch * this.current.def.inertia * tuning.aim.lagPerRad * 10;
+    const v = this.view;
+    if (dp < 0 && this.targetPitch > 0) {
+      const eat = Math.min(-dp, this.targetPitch);
+      this.targetPitch -= eat; v.camPitch = Math.max(0, v.camPitch - eat); dp += eat;
+    }
+    if (dy !== 0 && this.targetYaw !== 0 && Math.sign(dy) !== Math.sign(this.targetYaw)) {
+      const eat = Math.min(Math.abs(dy), Math.abs(this.targetYaw)) * Math.sign(dy);
+      this.targetYaw += eat; v.camYaw += eat; dy -= eat;
+    }
+    if (p.traversal === 'ladder' || p.traversal === 'rappel' || p.dead) { dy *= 0.3; dp *= 0.3; }
+    p.yaw += dy;
+    p.pitch = clamp(p.pitch + dp, -1.5, 1.5);
+  }
+
+  step(cmd: Command, dt: number): void {
+    Object.assign(this.prev, this.view);
+    this.clock += dt;
+    this.cooldown = Math.max(-dt, this.cooldown - dt); // keep the remainder, or 600 rpm rounds up to 514
+    this.sinceShot += dt;
+    const a = tuning.aim, v = this.view, p = this.player, def = this.current.def;
+
+    // Can the gun be used at all?
+    const sprinting = p.gait === 'sprint';
+    const down = p.busy || sprinting || this.phase === 'draw' || this.phase === 'holster';
+    const lowerRate = this.phase === 'draw' ? 1 / def.draw : this.phase === 'holster' ? 1 / def.holster : a.lowerRate;
+    const lowerTo = this.phase === 'draw' && !p.busy ? 0 : down ? 1 : 0;
+    v.lowered = approach(v.lowered, lowerTo, lowerRate * dt);
+    this.wallCheck(def, dt);
+
+    const canAim = !down && this.phase !== 'reload' && this.phase !== 'open' && this.phase !== 'round' && this.phase !== 'close' && v.blocked < 0.4 && p.grounded;
+    const wantAds = cmd.aim && canAim;
+    if (wantAds !== this.aiming) { this.aiming = wantAds; this.bus.emit('aim', { on: wantAds }); }
+    p.aiming = wantAds;
+    v.ads = approach(v.ads, wantAds ? 1 : 0, dt / (wantAds ? def.adsTime : def.adsTime * 0.75));
+    if (cmd.zoom !== 0 && def.sight === 'scope' && v.ads > 0.5) this.zoom = clamp(this.zoom * (cmd.zoom > 0 ? 1.19 : 1 / 1.19), def.zoom[0], def.zoom[1]);
+
+    this.stepBreath(cmd, dt);
+    this.stepPhase(cmd, dt);
+    this.trigger(cmd);
+    this.stepAngles(dt);
+  }
+
+  private wallCheck(def: WeaponDef, dt: number): void {
+    const p = this.player, v = this.view;
+    p.eyeAt(this.eye);
+    dirFromAngles(this.dir, p.yaw + v.camYaw, p.pitch + v.camPitch);
+    const reach = def.length + tuning.aim.wallGap;
+    let want = 0;
+    if (!p.busy && this.world.cast(this.eye.x, this.eye.y - 0.08, this.eye.z, this.dir.x, this.dir.y, this.dir.z, reach, this.hit)) {
+      want = clamp((reach - this.hit.dist) / (reach * 0.55), 0, 1);
+    }
+    v.blocked = damp(v.blocked, want, 14, dt);
+    if (v.blocked < 0.002) v.blocked = 0;
+  }
+
+  private stepBreath(cmd: Command, dt: number): void {
+    const a = tuning.aim;
+    const want = cmd.sprint && this.view.ads > 0.6 && this.gasp <= 0 && this.breath > 0;
+    if (want !== this.holding) {
+      this.holding = want;
+      if (want) this.bus.emit('breath', { phase: 'hold' });
+      else if (this.breath > 0.05) this.bus.emit('breath', { phase: 'release' });
+    }
+    if (want) {
+      this.breath = Math.max(0, this.breath - dt);
+      if (this.breath <= 0) { this.holding = false; this.gasp = a.gaspTime; this.bus.emit('breath', { phase: 'gasp' }); }
+    } else {
+      this.gasp = Math.max(0, this.gasp - dt);
+      this.breath = Math.min(a.breath, this.breath + a.breathRecover * dt);
+    }
+  }
+
+  private enter(phase: ArmsPhase): void { this.phase = phase; this.time = 0; this.stage = 0; this.stageFlags = 0; }
+
+  private stepPhase(cmd: Command, dt: number): void {
+    const g = this.current, d = g.def, p = this.player;
+    this.time += dt;
+    if (cmd.slot) {
+      const to = bySlot(cmd.slot);
+      if (to && to.id !== (this.next ?? g).def.id && !p.busy) {
+        this.next = this.guns[to.id];
+        if (this.phase !== 'holster') { this.enter('holster'); this.bus.emit('swap', { weapon: d.id, phase: 'down' }); }
+      }
+    }
+    if (cmd.mode && d.action === 'auto' && this.phase === 'ready') {
+      g.auto = !g.auto;
+      this.bus.emit('mode', { weapon: d.id, mode: g.auto ? 'AUTO' : 'SEMI' });
+    }
+    const interrupted = p.busy || p.gait === 'sprint';
+    switch (this.phase) {
+      case 'ready':
+        if (interrupted) break;
+        if (g.def.action === 'bolt' && g.chamber !== 'live' && !this.fireHeldNow(cmd) && this.sinceShot > 0.16 && (g.chamber === 'spent' || (g.mag ?? 0) > 0)) this.enter('bolt');
+        else if (cmd.reload) this.startReload();
+        break;
+      case 'holster':
+        if (this.time < d.holster || p.busy) break;
+        this.current = this.next ?? g; this.next = null;
+        this.spring.back = this.spring.pitch = this.spring.roll = this.spring.yaw = 0;
+        this.view.lowered = 1; this.zoom = clamp(this.zoom, this.current.def.zoom[0], Math.max(this.current.def.zoom[1], 4));
+        this.enter('draw'); this.bus.emit('swap', { weapon: this.current.def.id, phase: 'up' });
+        break;
+      case 'draw':
+        if (this.time >= d.draw && this.view.lowered < 0.05) this.enter('ready');
+        break;
+      case 'bolt': this.stepBolt(); break;
+      case 'reload': this.stepReload(interrupted); break;
+      case 'open': case 'round': case 'close': this.stepSingle(cmd, interrupted); break;
+    }
+  }
+
+  private fireHeldNow(cmd: Command): boolean { return cmd.fire && this.sinceShot < 3.5; }
+
+  /** Work the bolt: lift, pull (case flies), push (round goes in), lock. Each stage nudges the gun. */
+  private stepBolt(): void {
+    const g = this.current, name = STAGES[this.stage]!;
+    if (this.stageFlags === 0) {
+      this.stageFlags = 1;
+      this.bus.emit('bolt', { weapon: g.def.id, stage: name });
+      if (name === 'lift') { this.kick(0, 0.5, 1.7, 0.25); }
+      if (name === 'pull') {
+        this.kick(0.012, 0.75, 0.7, 0.15);
+        if (g.chamber === 'spent') { g.chamber = 'empty'; this.bus.emit('casing', { weapon: g.def.id }); }
+      }
+      if (name === 'push') this.kick(-0.01, -0.6, -0.4, -0.12);
+      if (name === 'lock') {
+        this.kick(0, -0.25, -1.8, -0.1);
+        if (g.chamber === 'empty' && g.mag) { g.mag--; g.chamber = 'live'; }
+      }
+    }
+    if (this.time < g.def.bolt[name]) return;
+    this.time -= g.def.bolt[name]; this.stageFlags = 0; this.stage++;
+    if (this.stage > 3) this.enter('ready');
+  }
+
+  private startReload(): void {
+    const g = this.current, d = g.def;
+    if (d.internal) {
+      if (g.loose <= 0 || (g.mag ?? 0) + (g.chamber === 'live' ? 1 : 0) >= d.mag) return;
+      this.enter('open'); this.bus.emit('reload', { weapon: d.id, stage: 'start', empty: g.chamber !== 'live' });
+      return;
+    }
+    if (g.pouch.length === 0 || (g.mag === d.mag && g.chamber === 'live')) return;
+    this.reloadEmpty = g.chamber !== 'live';
+    this.enter('reload');
+    if (g.mag === null) this.time = d.reload.out; // the old magazine is already out
+    this.bus.emit('reload', { weapon: d.id, stage: 'start', empty: this.reloadEmpty });
+  }
+
+  private stepReload(interrupted: boolean): void {
+    const g = this.current, d = g.def, r = d.reload;
+    if (interrupted) { this.enter('ready'); return; }
+    if (this.time >= r.out && !(this.stageFlags & 1)) {
+      this.stageFlags |= 1;
+      if (g.mag !== null) {
+        if (g.mag > 0) g.pouch.push(g.mag); // honest: a part-used magazine goes back in the pouch
+        g.mag = null;
+        this.bus.emit('reload', { weapon: d.id, stage: 'magOut', empty: this.reloadEmpty });
+        this.kick(0, -1.2, 0.8, 0);
+      }
+    }
+    if (this.time >= r.in && !(this.stageFlags & 2)) {
+      this.stageFlags |= 2;
+      let best = 0;
+      for (let i = 1; i < g.pouch.length; i++) if (g.pouch[i]! > g.pouch[best]!) best = i;
+      g.mag = g.pouch.splice(best, 1)[0] ?? 0;
+      this.bus.emit('reload', { weapon: d.id, stage: 'magIn', empty: this.reloadEmpty });
+      this.kick(0, 2, -0.8, 0);
+    }
+    if (d.action !== 'bolt' && this.reloadEmpty && this.time >= r.release && !(this.stageFlags & 4)) {
+      this.stageFlags |= 4;
+      if (g.mag) { g.mag--; g.chamber = 'live'; }
+      this.bus.emit('reload', { weapon: d.id, stage: 'release', empty: true });
+      this.kick(-0.012, -1, 0.6, 0);
+    }
+    if (this.time >= (this.reloadEmpty ? r.empty : r.tactical)) {
+      this.enter('ready'); this.bus.emit('reload', { weapon: d.id, stage: 'done', empty: this.reloadEmpty });
+    }
+  }
+
+  /** One round at a time into the Shepherd. Firing stops the loading and closes the bolt. */
+  private stepSingle(cmd: Command, interrupted: boolean): void {
+    const g = this.current, d = g.def, r = d.reload;
+    const inGun = (g.mag ?? 0) + (g.chamber === 'live' ? 1 : 0);
+    if (cmd.fire && !this.fireHeld) this.queued = true;
+    if (this.phase === 'open') {
+      if (!(this.stageFlags & 1)) { this.stageFlags |= 1; this.bus.emit('bolt', { weapon: d.id, stage: 'lift' }); this.kick(0, 0.4, 1.4, 0); }
+      if (this.time > 0.18 && !(this.stageFlags & 2)) {
+        this.stageFlags |= 2; this.bus.emit('bolt', { weapon: d.id, stage: 'pull' }); this.kick(0.01, 0.6, 0.5, 0);
+        if (g.chamber === 'spent') { g.chamber = 'empty'; this.bus.emit('casing', { weapon: d.id }); }
+        if (g.chamber === 'live') { g.chamber = 'empty'; g.mag = (g.mag ?? 0) + 1; } // caught and pressed back
+      }
+      if (this.time >= r.open) this.enter('round');
+    } else if (this.phase === 'round') {
+      if (inGun >= d.mag || g.loose <= 0 || interrupted || this.queued) { this.enter('close'); return; }
+      if (this.time >= r.round * 0.72 && !(this.stageFlags & 1)) {
+        this.stageFlags |= 1; g.loose--; g.mag = (g.mag ?? 0) + 1;
+        this.bus.emit('reload', { weapon: d.id, stage: 'round', empty: false }); this.kick(0, -0.9, 0.3, 0.1);
+      }
+      if (this.time >= r.round) this.enter('round');
+    } else {
+      if (!(this.stageFlags & 1)) { this.stageFlags |= 1; this.bus.emit('bolt', { weapon: d.id, stage: 'push' }); }
+      if (this.time > 0.19 && !(this.stageFlags & 2)) {
+        this.stageFlags |= 2; this.bus.emit('bolt', { weapon: d.id, stage: 'lock' }); this.kick(0, -0.2, -1.5, 0);
+        if (g.mag) { g.mag--; g.chamber = 'live'; }
+      }
+      if (this.time >= r.close) { this.enter('ready'); this.queued = false; this.bus.emit('reload', { weapon: d.id, stage: 'done', empty: false }); }
+    }
+  }
+
+  private trigger(cmd: Command): void {
+    const g = this.current, d = g.def;
+    const pressed = cmd.fire && !this.fireHeld;
+    this.fireHeld = cmd.fire;
+    if (!cmd.fire) this.burst = this.sinceShot > 0.25 ? 0 : this.burst;
+    const usable = this.phase === 'ready' && this.view.lowered < 0.3 && this.view.blocked < 0.5 && !this.player.busy;
+    if (!usable) return;
+    if (!(pressed || (g.auto && cmd.fire)) || this.cooldown > 1e-6) return;
+    if (g.chamber !== 'live') {
+      if (pressed) this.bus.emit('dry', { weapon: d.id });
+      return;
+    }
+    this.fire(g);
+  }
+
+  private fire(g: Gun): void {
+    const d = g.def, p = this.player, v = this.view, a = tuning.aim;
+    p.eyeAt(this.eye);
+    const zero = zeroAngle(d);
+    const hip = 1 - v.ads;
+    const moving = p.gait === 'still' ? 0 : 1;
+    const cone = d.spread + hip * a.hipSpread + moving * a.moveSpread * (0.25 + 0.75 * hip) + (p.grounded ? 0 : 0.05);
+    dirFromAngles(
+      this.dir,
+      p.yaw + v.camYaw + v.yaw + v.kickYaw * hip + this.rng.spread() * cone,
+      p.pitch + v.camPitch + v.pitch + v.kickPitch * hip * 0.5 + zero + this.rng.spread() * cone,
+    );
+    // The bore sits below the line of sight, so what the sights clear, the round clears a little later.
+    const o = set(v3(), this.eye.x, this.eye.y - d.sightHeight, this.eye.z);
+    this.bullets.fire(d, o, this.dir);
+    this.shots++;
+
+    g.chamber = d.action === 'bolt' ? 'spent' : 'empty';
+    if (d.action !== 'bolt') {
+      this.bus.emit('casing', { weapon: d.id });
+      if (g.mag) { g.mag--; g.chamber = 'live'; }
+    }
+    this.cooldown = Math.min(0, this.cooldown) + (d.rpm > 0 ? 60 / d.rpm : 0.2);
+    if (this.sinceShot > 0.3) this.burst = 0;
+    this.sinceShot = 0;
+
+    const r = d.recoil, i = this.burst < r.pattern.length ? this.burst : r.loop + ((this.burst - r.loop) % (r.pattern.length - r.loop));
+    const [up, right] = r.pattern[i]!;
+    const brace = p.stance === 'prone' ? 0.55 : p.stance === 'crouch' ? 0.8 : 1;
+    this.targetPitch += up * DEG * brace * (1 + this.rng.spread() * r.random);
+    this.targetYaw -= (right + this.rng.spread() * r.random) * DEG * brace;
+    this.kick(r.back, r.rise * (0.6 + 0.4 * brace), r.roll * (1 + this.rng.spread() * 0.4), this.rng.spread() * 1.2);
+    this.burst++;
+
+    this.bus.emit('shot', { weapon: d.id, pos: { ...this.eye }, dir: { ...this.dir }, suppressed: d.suppressed });
+    this.bus.emit('noise', { pos: { ...this.eye }, radius: d.heard, cause: 'shot' });
+  }
+
+  /** Impulse to the gun itself: metres back, degrees up, degrees of roll and yaw, as peak displacement. */
+  private kick(back: number, up: number, roll: number, yaw: number): void {
+    // Peak of an underdamped spring is about v / (w * e^0.6), so scale impulses to land near the asked value.
+    const w = Math.sqrt(tuning.aim.springK) * 1.75;
+    this.spring.back += back * w; this.spring.pitch += up * DEG * w; this.spring.roll += roll * DEG * w; this.spring.yaw += yaw * DEG * w;
+  }
+
+  private stepAngles(dt: number): void {
+    const a = tuning.aim, v = this.view, p = this.player, d = this.current.def, s = this.spring;
+    const k = a.springK, c = a.springC;
+    s.back += (-k * v.kickBack - c * s.back) * dt; v.kickBack += s.back * dt;
+    s.pitch += (-k * v.kickPitch - c * s.pitch) * dt; v.kickPitch += s.pitch * dt;
+    s.roll += (-k * v.kickRoll - c * s.roll) * dt; v.kickRoll += s.roll * dt;
+    s.yaw += (-k * v.kickYaw - c * s.yaw) * dt; v.kickYaw += s.yaw * dt;
+
+    // Camera climb: quick on the shot, slow back down.
+    if (this.sinceShot > Math.max(a.recoverDelay, d.rpm > 0 ? 75 / d.rpm : 0)) {
+      this.targetPitch = damp(this.targetPitch, 0, a.recoverRate, dt); this.targetYaw = damp(this.targetYaw, 0, a.recoverRate, dt);
+    }
+    v.camPitch = damp(v.camPitch, this.targetPitch, a.camRate, dt);
+    v.camYaw = damp(v.camYaw, this.targetYaw, a.camRate, dt);
+
+    // Inertia: the muzzle trails the view.
+    const max = (v.ads > 0.5 ? a.lagMaxAds : a.lagMaxHip) * DEG;
+    const adsK = 1 - 0.75 * v.ads;
+    this.lagYaw = clamp(damp(this.lagYaw, 0, a.lagReturn, dt), -max * 1.2, max * 1.2);
+    this.lagPitch = clamp(damp(this.lagPitch, 0, a.lagReturn, dt), -max, max);
+
+    // Sway and breathing, in milliradians.
+    const stance = p.stance === 'prone' ? a.swayProne : p.stance === 'crouch' ? a.swayCrouch : a.swayStand;
+    const move = p.gait === 'still' ? 1 : a.swayMove;
+    const tired = 1 + (a.tiredSway - 1) * (1 - p.stamina / tuning.move.stamina);
+    const breath = this.holding ? a.holdSway : this.gasp > 0 ? a.gaspSway : 1;
+    const amp = d.sway * 0.001 * stance * move * tired * breath * (1 + (a.swayHip - 1) * (1 - v.ads));
+    const t = this.clock;
+    const sx = Math.sin(t * 0.83) * 0.7 + Math.sin(t * 1.91 + 1.3) * 0.35 + Math.sin(t * 4.7 + 0.4) * 0.08;
+    const sy = Math.sin(t * 1.62) * 0.85 + Math.sin(t * 0.57 + 2.1) * 0.4 + Math.sin(t * 5.3) * 0.07;
+    const ty = sx * amp + this.lagYaw * adsK, tp = sy * amp + this.lagPitch * adsK;
+    v.yaw = damp(v.yaw, ty, 16, dt); v.pitch = damp(v.pitch, tp, 16, dt);
+    v.phaseT = this.time;
+  }
+}
+export { weapons };

@@ -1,0 +1,66 @@
+import type { Surface } from './surfaces';
+import type { V3 } from './math';
+
+export interface WorldHit { dist: number; nx: number; ny: number; nz: number; surface: Surface; solid: number }
+export const newHit = (): WorldHit => ({ dist: 0, nx: 0, ny: 1, nz: 0, surface: 'snow', solid: -1 });
+
+/** What the simulation needs from static geometry. The BVH implementation lives in world/. */
+export interface StaticWorld {
+  /** Nearest front-facing hit along a unit direction. */
+  cast(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number, out: WorldHit): boolean;
+  /** Distance to the far side of `solid`, from a point just inside it. -1 when deeper than `max`. */
+  exit(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number, solid: number): number;
+}
+
+export type Acoustic = 'valley' | 'forest' | 'courtyard' | 'room';
+export type Stance = 'stand' | 'crouch' | 'prone';
+export type Gait = 'still' | 'prone' | 'crouch' | 'walk' | 'run' | 'sprint';
+export type WeaponId = 'sable' | 'shepherd' | 'volk' | 'longinus';
+export type BoltStage = 'lift' | 'pull' | 'push' | 'lock';
+export type ReloadStage = 'start' | 'magOut' | 'magIn' | 'round' | 'release' | 'done';
+export type Zone = 'head' | 'torso' | 'limb' | 'helmet' | 'plate';
+
+export interface SimEvents {
+  shot: { weapon: WeaponId; pos: V3; dir: V3; suppressed: boolean };
+  dry: { weapon: WeaponId };
+  bolt: { weapon: WeaponId; stage: BoltStage };
+  reload: { weapon: WeaponId; stage: ReloadStage; empty: boolean };
+  casing: { weapon: WeaponId };
+  mode: { weapon: WeaponId; mode: string };
+  swap: { weapon: WeaponId; phase: 'down' | 'up' };
+  aim: { on: boolean };
+  impact: { pos: V3; normal: V3; dir: V3; surface: Surface; energy: number; exit: boolean; target: number };
+  ricochet: { pos: V3; dir: V3 };
+  hit: { target: number; kind: string; zone: Zone; damage: number; dist: number; time: number; pos: V3; down: boolean };
+  break: { target: number; pos: V3; dir: V3 };
+  step: { surface: Surface; gait: Gait; pos: V3; foot: number };
+  land: { surface: Surface; drop: number; pos: V3 };
+  noise: { pos: V3; radius: number; cause: string };
+  stance: { stance: Stance };
+  gait: { run: boolean };
+  traverse: { kind: 'mantle' | 'ladder' | 'zip' | 'rappel'; phase: 'start' | 'rung' | 'end'; pos: V3 };
+  breath: { phase: 'hold' | 'release' | 'gasp' };
+  hurt: { amount: number; health: number };
+  heal: { phase: 'start' | 'done' | 'cancel' };
+  use: { id: string };
+  died: { cause: 'fall' };
+}
+
+/** One tick of player intent. The simulation never reads a device. */
+export interface Command {
+  moveX: number; moveZ: number;
+  yaw: number; pitch: number;
+  fire: boolean; aim: boolean; sprint: boolean; interact: boolean; lean: number;
+  hop: boolean; reload: boolean; mode: boolean; heal: boolean; gait: boolean;
+  stance: '' | 'toggleCrouch' | 'toggleProne' | 'crouch' | 'stand';
+  slot: number; zoom: number;
+}
+export const newCommand = (): Command => ({
+  moveX: 0, moveZ: 0, yaw: 0, pitch: 0, fire: false, aim: false, sprint: false, interact: false, lean: 0,
+  hop: false, reload: false, mode: false, heal: false, gait: false, stance: '', slot: 0, zoom: 0,
+});
+/** Clear what must act once, keep what is held. */
+export const clearEdges = (c: Command): void => {
+  c.yaw = 0; c.pitch = 0; c.hop = false; c.reload = false; c.mode = false; c.heal = false; c.gait = false;
+  c.stance = ''; c.slot = 0; c.zoom = 0;
+};
