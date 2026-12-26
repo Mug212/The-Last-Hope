@@ -29,6 +29,7 @@ The raw downloads live in `assets/source/`, which is not committed. `npm run ass
 |---|---|---|---|---|
 | `@fontsource/saira-condensed` 6.0.0 | https://fontsource.org/fonts/saira-condensed | Omnibus-Type | SIL OFL 1.1 | 2026-12-25 |
 | `@fontsource/ibm-plex-mono` 6.0.0 | https://fontsource.org/fonts/ibm-plex-mono | IBM | SIL OFL 1.1 | 2026-12-25 |
+| `@fontsource/coming-soon` 6.0.0 | https://fontsource.org/fonts/coming-soon | Open Window | Apache License 2.0 | 2026-12-26 |
 | `@fontsource/amiri` 6.0.0 | https://fontsource.org/fonts/amiri | Khaled Hosny | SIL OFL 1.1 | 2026-12-25 |
 
 OFL is not CC0, but it allows bundling in a game, which is the use here.

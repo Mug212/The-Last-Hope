@@ -27,4 +27,4 @@ it('spaces have different lengths, and the valley answers late', () => {
   const [room, yard, valley] = (['room', 'courtyard', 'valley'] as const).map((k) => space(SR, k)[0]);
   expect(ring(room!)).toBeLessThan(ring(yard!)); expect(ring(yard!)).toBeLessThan(ring(valley!)); expect(rms(valley!, SR * 0.45, SR * 0.6)).toBeGreaterThan(rms(valley!, 0, SR * 0.1));
 });
-it('loops join without a click', () => { const c = loop(SR, 'wind', 3); let step = 0; for (let i = 1; i < c.length; i++) step = Math.max(step, Math.abs(c[i]! - c[i - 1]!)); expect(Math.abs(c[0]! - c[c.length - 1]!)).toBeLessThanOrEqual(step * 1.5); });
+it('loops join without a click', () => { for (const k of ['wind', 'engine', 'truck', 'drone', 'hum'] as const) { const c = loop(SR, k, 4); let step = 0; for (let i = 1; i < c.length; i++) step = Math.max(step, Math.abs(c[i]! - c[i - 1]!)); expect(c.every(Number.isFinite), k).toBe(true); expect(Math.abs(c[0]! - c[c.length - 1]!), k).toBeLessThanOrEqual(step * 1.5); } });

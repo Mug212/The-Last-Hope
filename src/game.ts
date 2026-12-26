@@ -37,6 +37,8 @@ export class Game {
   manual = false;
   private last = 0;
   private deadT = 0; private deadFor = 2; private quiet = false;
+  /** Seconds since he reached the cairn with everything done, or -1. */
+  private homeT = -1;
   private hideT = 0;
   private lost = false;
   private debug: ((dt: number) => void) | null = null; private overlay: (() => void) | null = null;
@@ -61,7 +63,7 @@ export class Game {
     this.view = new View(this.canvas, this.level, this.settings, assets); this.view.menuCam = true;
     this.wire(); this.ui.progress(0.45, 'Warming up'); await pause(0);
     await this.view.warm();
-    this.audio.attach(this.level); this.ui.hud.alerts.attach(this.level.sim);
+    this.audio.attach(this.level); this.ui.hud.alerts.attach(this.level.sim); this.ui.hud.map.attach(this.level);
     this.view.effects.onCasingLand = (p, s, w) => this.audio.casing(p, s, w); this.view.soldiers.onDrop = (p, s, h, what) => this.audio.drop(p, s, h, what);
     this.last = performance.now(); requestAnimationFrame(this.frame);
     if (!(import.meta.env.DEV && asked.has('mute'))) await this.audio.synthesise((f) => this.ui.progress(0.5 + 0.5 * Math.min(f, 0.999), 'Making the sounds'));
@@ -97,12 +99,23 @@ export class Game {
     const names: Record<string, string> = { paper: 'Paper', mover: 'Moving paper', gong: 'Gong', popper: 'Plate', dummy: 'Dummy', can: 'Can', bottle: 'Bottle', pane: 'Glass' };
     bus.on('hit', (e) => view.note(`${names[e.kind] ?? e.kind}, ${e.dist.toFixed(0)} m, ${e.time.toFixed(2)} s${e.damage ? `, ${e.zone} ${e.damage.toFixed(0)}` : e.zone === 'helmet' ? ', helmet off' : ''}${e.kind === 'dummy' && e.down ? ', down' : ''}`));
     bus.on('died', () => this.end(2.4));
+    bus.on('objective', (e) => { const m = this.level.sim.mission!; this.ui.hud.alerts.tell(`Done: ${e.text.charAt(0).toLowerCase()}${e.text.slice(1)}`, 6); if (m.ready) this.ui.hud.alerts.tell(`Now get out. ${m.spec.exit.text}.`, 9); });
+    bus.on('mark', (e) => this.ui.hud.alerts.tell(e.name === 'Supply truck' || e.name.startsWith('Camera') ? `${e.name} marked on the map` : 'Marked on the map', 3));
+    bus.on('complete', () => { this.homeT = 0; });
     bus.on('shame', (e) => this.end(5.5, `${e.reason} Yusuf does not harm a man who has given up.`));
   }
 
   /** The try is over. The place is made ready again behind the dark. */
   private end(seconds: number, why = ''): void { if (!this.state.go('DEAD')) return; this.deadT = 0; this.deadFor = seconds; this.ui.fade(true, why); }
-  private again(): void { this.level.sim.respawn(); this.level.sim.targets.resetAll(); this.ui.hud.alerts.clear(); this.quiet = false; }
+  private again(): void {
+    const sim = this.level.sim, m = sim.mission; this.homeT = -1; sim.respawn(m?.spec.starts.find((s) => s.id === this.ui.start)); sim.targets.resetAll(); this.ui.hud.alerts.clear(); this.quiet = false; this.view.begin();
+    if (m) for (const o of m.spec.objectives) this.ui.hud.alerts.tell(`${o.text}.`, 5);
+  }
+  /** At the cairn. The picture goes on over the valley while the numbers stand beside it. */
+  private finish(): void {
+    const sim = this.level.sim, m = sim.mission; if (!m || !this.state.go('COMPLETE')) return;
+    this.view.ending(); this.ui.fade(false); this.ui.finished({ time: m.time, seen: m.seen, alarm: m.alarmed, killed: sim.guards.list.filter((g) => g.state === 'Dead').length });
+  }
 
   private applySettings(): void { this.view?.applySettings(); this.audio.setVolume(this.settings.volume); this.input.release(); }
 
@@ -124,12 +137,13 @@ export class Game {
     this.state.go('PLAYING');
   }
   pauseNow(): void { if (this.state.go('PAUSED')) this.ui.pauseReason(this.lost ? 'The graphics driver stopped' : 'Paused', '', !this.lost); }
-  quit(): void { if (this.state.go('MENU')) { this.view.menuCam = true; this.ui.fade(false); } }
+  quit(): void { if (this.state.go('MENU')) { this.homeT = -1; this.view.menuCam = true; this.view.begin(); this.ui.fade(false); } }
 
   private onState(to: string): void {
     this.input.enabled = to === 'PLAYING'; this.input.release();
     if (to === 'PLAYING') { this.ui.show('none'); this.ui.hud.poke(); this.audio.suspend(false); this.loop.reset(); }
-    if (to === 'PAUSED') { this.ui.show('pause'); this.audio.suspend(true); if (this.needsLock) unlockPointer(); }
+    if (to === 'PAUSED') { const m = this.level.sim.mission; this.ui.objectives(m ? [...m.spec.objectives.map((o) => ({ text: o.text, done: m.is(o) })), { text: m.spec.exit.text, done: false }] : []); this.ui.show('pause'); this.audio.suspend(true); if (this.needsLock) unlockPointer(); }
+    if (to === 'COMPLETE') { if (this.needsLock) unlockPointer(); }
     if (to === 'MENU') { this.ui.show('main'); this.audio.suspend(true); }
   }
 
@@ -146,21 +160,23 @@ export class Game {
     let alpha = 1;
     if (playing || s === 'DEAD') {
       const ads = sim.arms.view.ads, narrow = Math.tan((this.view.fov * Math.PI) / 360) / Math.tan((this.settings.fov / Math.max(1, this.view.camera.aspect)) * Math.PI / 360);
-      this.input.lookScale = ads > 0.5 ? Math.min(1, narrow) * this.settings.scopeSensitivity : 1;
+      this.input.lookScale = sim.player.reading ? 1 : ads > 0.5 || sim.player.glass ? Math.min(1, narrow) * this.settings.scopeSensitivity : 1;
       this.view.model.fire = this.input.cmd.fire;
       alpha = this.loop.advance(dt, () => { sim.step(this.input.take1()); this.input.done(); });
     }
-    if (s === 'DEAD') { // These places are practice, not missions: he simply starts again
+    if (playing && this.homeT >= 0) { if (this.homeT === 0) this.ui.fade(true); this.homeT += dt; if (this.homeT > 1.5) this.finish(); }
+    if (s === 'DEAD') { // He starts again from where he came in. The scene the brief gives his death, and saves, come with Phase 5
       this.deadT += dt; if (this.deadT > this.deadFor) { this.again(); this.ui.fade(false); this.state.go('PLAYING'); }
     }
-    if (playing && !this.quiet && sim.guards.list.length && sim.guards.left === 0) { this.quiet = true; this.ui.hud.alerts.tell(`${this.level.file.title} is quiet.`, 9); }
+    if (playing && !sim.mission && !this.quiet && sim.guards.list.length && sim.guards.left === 0) { this.quiet = true; this.ui.hud.alerts.tell(`${this.level.file.title} is quiet.`, 9); }
     if (s === 'PAUSED' && (this.hideT += dt) < 0.25) return; // a paused game does not need every frame
     this.hideT = 0;
-    this.view.update(alpha, playing || s === 'MENU' || s === 'BOOT' || s === 'DEAD' ? dt : 0, this.input.pendingYaw, this.input.pendingPitch);
+    const hands = !sim.player.reading; // the mouse moves the map, not his head
+    this.view.update(alpha, playing || s === 'MENU' || s === 'BOOT' || s === 'DEAD' || s === 'COMPLETE' ? dt : 0, hands ? this.input.pendingYaw : 0, hands ? this.input.pendingPitch : 0);
     if (draw) this.view.render();
     const cam = this.view.camera; cam.getWorldDirection(this.fwd); this.up.set(0, 1, 0).applyQuaternion(cam.quaternion);
     this.audio.update(cam.position, this.fwd, this.up, this.level.acousticAt(sim.player.pos), sim.player.stamina / 8, sim.player.gait === 'sprint', dt);
-    if (playing || s === 'DEAD') { this.ui.hud.update(sim, dt, this.view.fov, playing); this.ui.hud.alerts.update(sim, sim.player.yaw + this.input.pendingYaw, dt); }
+    if (playing || s === 'DEAD') { this.ui.hud.update(sim, dt, this.view.fov, playing); this.ui.hud.alerts.update(sim, sim.player.yaw + (hands ? this.input.pendingYaw : 0), dt); }
     this.debug?.(dt); this.overlay?.();
   }
 }

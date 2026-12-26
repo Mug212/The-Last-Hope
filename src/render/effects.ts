@@ -29,14 +29,14 @@ class Puffs {
     for (const [k, v] of Object.entries(this.a)) g.setAttribute(k, v);
     this.mat = new ShaderMaterial({
       transparent: true, depthWrite: false, blending: additive ? AdditiveBlending : NormalBlending,
-      uniforms: { time: { value: 0 }, scale: { value: 500 }, wind: { value: new Vector3() } },
+      uniforms: { time: { value: 0 }, scale: { value: 500 }, wind: { value: new Vector3() }, dim: { value: 1 } },
       // look: birth, life, start size, end size. vel.w: gravity
       vertexShader: `attribute vec4 vel; attribute vec4 look; attribute vec4 tint; uniform float time, scale; uniform vec3 wind; varying vec4 c;
         void main(){ float t = time - look.x; float k = clamp(t / look.y, 0., 1.);
           vec3 p = position + vel.xyz * (1. - exp(-3.2 * t)) / 3.2 + wind * t * .45 * k + vec3(0., -.5 * vel.w * t * t, 0.);
           vec4 mv = modelViewMatrix * vec4(p, 1.); gl_Position = projectionMatrix * mv;
           gl_PointSize = (t < 0. || k >= 1.) ? 0. : max(1.4, mix(look.z, look.w, sqrt(k)) * scale / -mv.z); c = vec4(tint.rgb, tint.a * (1. - k) * (1. - k)); }`,
-      fragmentShader: `varying vec4 c; void main(){ float d = length(gl_PointCoord - .5) * 2.; float a = c.a * smoothstep(1., .25, d); if (a < .004) discard; gl_FragColor = vec4(c.rgb, a);
+      fragmentShader: `uniform float dim; varying vec4 c; void main(){ float d = length(gl_PointCoord - .5) * 2.; float a = c.a * smoothstep(1., .25, d); if (a < .004) discard; gl_FragColor = vec4(c.rgb * dim, a);
 #include <colorspace_fragment>
 }`,
     });
@@ -47,6 +47,7 @@ class Puffs {
     this.a.position.setXYZ(i, p.x, p.y, p.z); this.a.vel.setXYZW(i, vx, vy, vz, grav); this.a.look.setXYZW(i, now, life, s0, s1); this.a.tint.setXYZW(i, c.r, c.g, c.b, alpha);
     for (const v of Object.values(this.a)) v.needsUpdate = true;
   }
+  dim(k: number): void { this.mat.uniforms.dim!.value = k; }
   update(now: number, scale: number, wind: V3): void {
     this.mat.uniforms.time!.value = now; this.mat.uniforms.scale!.value = scale; (this.mat.uniforms.wind!.value as Vector3).set(wind.x, wind.y, wind.z);
   }
@@ -131,6 +132,9 @@ export class Effects {
     this.scene.add(mesh);
     return { mesh, i: 0, items: Array.from({ length: n }, () => ({ live: false, p: new Vector3(), v: new Vector3(), q: new Quaternion(), w: new Vector3(), age: 0, rest: false, bounced: 0, r, life: 60 })) };
   }
+
+  /** How bright dust, breath and flying snow are: they have no light of their own. */
+  shade(k: number): void { this.dust.dim(k); }
 
   impact(e: SimEvents['impact']): void {
     const l = look[e.surface], k = Math.min(1.2, 0.35 + e.energy * 0.8) * l.size, n = e.normal;

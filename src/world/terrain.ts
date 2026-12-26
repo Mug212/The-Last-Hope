@@ -14,7 +14,12 @@ export interface TerrainSpec {
   mounds: { p: [number, number]; d: [number, number]; h: number; r?: number }[];
   /** Beyond this rectangle the valley side rises, too steep to climb. */
   rim: Rect;
+  /** Ground pulled to a set height, in order, later over earlier: terraces (`r`, `y`) and ways, streams or ridges (`p`, half width `w`). `fade` is how far the slope beside it reaches, for a terrace also west, north, east, south. */
+  shape?: Pull[];
+  /** Size of the fine grid's cells, metres. */
+  cell?: number;
 }
+export type Pull = { r: Rect; y: number; fade: number | [number, number, number, number] } | { p: [number, number, number][]; w: number; fade: number };
 /** One tree. `kind` 0 to 2 are young firs with branches to the ground, 3 to 5 are tall. */
 export interface Tree { x: number; y: number; z: number; kind: number; yaw: number; scale: number }
 export const TRUNK = [0.09, 0.08, 0.06, 0.27, 0.24, 0.17] as const;
@@ -44,18 +49,30 @@ export class Terrain {
       const a = ((m.r ?? 0) * Math.PI) / 180, dx = x - m.p[0], dz = z - m.p[1], u = Math.abs(dx * Math.cos(a) - dz * Math.sin(a)) / (m.d[0] / 2), v = Math.abs(dx * Math.sin(a) + dz * Math.cos(a)) / (m.d[1] / 2);
       if (u < 1 && v < 1) bank = Math.max(bank, m.h * st(1, 0.42, u) * st(1, 0.42, v));
     }
-    h += bank;
+    h += bank; for (const q of s.shape ?? []) h = this.pull(q, x, z, h);
     const d = outside(s.rim, x, z);
     if (d > 0) { const e = Math.max(0, d + (this.noise(x / 60 + 3, z / 60) - 0.5) * 46 * st(0, 30, d)); h += e * 0.09 + st(34, 62, e) * (30 + this.noise(x / 80, z / 80 + 7) * 16) + Math.max(0, e - 48) * 0.13; }
     return h;
+  }
+  private pull(q: Pull, x: number, z: number, h: number): number {
+    if ('r' in q) {
+      const f = typeof q.fade === 'number' ? [q.fade, q.fade, q.fade, q.fade] : q.fade, u = Math.max((q.r[0] - x) / f[0]!, 0, (x - q.r[2]) / f[2]!), v = Math.max((q.r[1] - z) / f[1]!, 0, (z - q.r[3]) / f[3]!), d = Math.hypot(u, v);
+      return d >= 1 ? h : h + (q.y - h) * (1 - st(0, 1, d));
+    }
+    let best = 1e9, y = 0;
+    for (let i = 1; i < q.p.length; i++) {
+      const a = q.p[i - 1]!, b = q.p[i]!, dx = b[0] - a[0], dz = b[2] - a[2], t = Math.min(1, Math.max(0, ((x - a[0]) * dx + (z - a[2]) * dz) / (dx * dx + dz * dz))), d = Math.hypot(x - a[0] - dx * t, z - a[2] - dz * t);
+      if (d < best) { best = d; y = a[1] + (b[1] - a[1]) * t; }
+    }
+    return best >= q.w + q.fade ? h : h + (y - h) * (1 - st(0, q.fade, best - q.w));
   }
   /** Up component of the ground normal: 1 is level. */
   up(x: number, z: number): number { const e = 0.8, gx = (this.height(x + e, z) - this.height(x - e, z)) / (2 * e), gz = (this.height(x, z + e) - this.height(x, z - e)) / (2 * e); return 1 / Math.sqrt(1 + gx * gx + gz * gz); }
 
   private lines(lo: number, hi: number, a: number, b: number): number[] {
-    const out: number[] = [], n = Math.ceil((b - a) / 1.6); for (let i = 0; i <= n; i++) out.push(a + ((b - a) * i) / n);
-    for (let s = 1.6, x = b; x < hi; ) { s = Math.min(16, s * 1.13); x = Math.min(hi, x + s); out.push(x); }
-    for (let s = 1.6, x = a; x > lo; ) { s = Math.min(16, s * 1.13); x = Math.max(lo, x - s); out.unshift(x); }
+    const cell = this.spec.cell ?? 1.6, out: number[] = [], n = Math.ceil((b - a) / cell); for (let i = 0; i <= n; i++) out.push(a + ((b - a) * i) / n);
+    for (let s = cell, x = b; x < hi; ) { s = Math.min(16, s * 1.13); x = Math.min(hi, x + s); out.push(x); }
+    for (let s = cell, x = a; x > lo; ) { s = Math.min(16, s * 1.13); x = Math.max(lo, x - s); out.unshift(x); }
     return out;
   }
   /** Grid mesh. Each row of cells is contiguous in the index, so it can be cut into strips along z. */

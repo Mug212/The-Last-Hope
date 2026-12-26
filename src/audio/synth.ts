@@ -173,23 +173,45 @@ export const recipes: Record<string, (sr: number, seed: number) => Clip> = {
   drag: (s, n) => norm(hiss(s, n, 0.62, (t) => 520 + 420 * Math.sin(t * 6), 0.7, (t) => Math.sin(Math.min(1, t / 0.62) * Math.PI) ** 1.3 * (0.8 + 0.2 * Math.sin(t * 90))), 0.34),
   // Close and quiet: cloth, weight, a breath let go
   knife: (s, n) => layer(0.7, s, 0.42, [hiss(s, n, 0.22, (t) => 900 + 700 * Math.sin(t * 14), 0.6, (t) => Math.sin(Math.min(1, t / 0.22) * Math.PI)), 1], [thump(s, 170, 80, 0.03, 0.12), 1, 0.09], [hiss(s, n + 1, 0.4, (t) => 900 - 500 * t, 0.8, (t) => Math.min(1, t * 12) * Math.exp(-t / 0.13)), 0.6, 0.2]),
+  // The base: old hinges, steel doors, pliers on frozen wire
+  door_wood: (s, n) => layer(0.9, s, 0.5, [metal(s, n, [1500, 2600], 0.012, 1, 0.07, 1), 0.7], [hiss(s, n, 0.55, (t) => 420 + 260 * t + 30 * Math.sin(t * 60), 24, (t) => Math.sin(Math.min(1, t / 0.55) * Math.PI) * (0.5 + 0.5 * Math.sin(t * 95))), 0.8, 0.06], [thump(s, 150, 80, 0.05, 0.2), 0.7, 0.6]),
+  door_metal: (s, n) => layer(1, s, 0.55, [metal(s, n, [780, 1420, 2550], 0.02, 1, 0.12, 1), 0.9], [hiss(s, n, 0.5, (t) => 760 + 190 * t, 30, (t) => Math.sin(Math.min(1, t / 0.5) * Math.PI) * (0.6 + 0.4 * Math.sin(t * 71))), 0.5, 0.08], [thump(s, 120, 60, 0.07, 0.3), 0.9, 0.62], [metal(s, n + 3, [310, 620, 1130], 0.12, 0.4, 0.3, 1), 0.4, 0.62]),
+  shut_wood: (s, n) => layer(0.4, s, 0.6, [thump(s, 170, 74, 0.05, 0.22), 1.2], [hiss(s, n, 0.03, () => 1100, 1.2, (t) => Math.exp(-t / 0.007)), 1], [metal(s, n, [1500, 2600], 0.014, 0.9, 0.08, 1), 0.6, 0.05]),
+  shut_metal: (s, n) => layer(0.7, s, 0.68, [thump(s, 130, 58, 0.08, 0.3), 1.2], [metal(s, n, [290, 610, 1180, 2100], 0.13, 0.8, 0.6, 1), 0.7], [metal(s, n + 2, [900, 1700], 0.02, 0.9, 0.09, 1), 0.7, 0.06]),
+  lock: (s, n) => layer(0.3, s, 0.4, [metal(s, n, [1900, 3100, 4700], 0.012, 1, 0.07, 1), 0.7], [metal(s, n + 1, [1200, 2200], 0.02, 1, 0.12, 1), 1, 0.13], [thump(s, 260, 160, 0.02, 0.06), 0.6, 0.13]),
+  snip: (s, n) => layer(0.34, s, 0.5, [metal(s, n, [2400, 3700, 5200], 0.01, 1.2, 0.07, 1), 1], [metal(s, n + 3, [980, 1560, 2700], 0.09, 0.2, 0.3, 1), 0.45, 0.015]),
+  shove: (s, n) => layer(0.6, s, 0.85, [thump(s, 120, 52, 0.09, 0.35), 1.4], [hiss(s, n, 0.05, () => 900, 1, (t) => Math.exp(-t / 0.012)), 1], [grains(s, n, 0.4, 9, [600, 2400], 6, [0.006, 0.02], (t) => 1 - t), 0.5, 0.04]),
+  // Power going out: the pitch falls, then nothing. Coming back: a cough, then it climbs
+  power_off: (s, n) => { const o = buf(s, 2.6), r = new Lp(s), q = new Rng(n); let p = 0; for (let i = 0; i < o.length; i++) { const t = i / s, f = 47 * Math.exp(-t * 1.1) + 5; p += (TAU * f) / s; o[i] = (Math.tanh(Math.sin(p) * 3) * 0.6 + r.run(q.range(-1, 1), 500) * 1.4 * (0.5 + 0.5 * Math.sin(p * 0.5))) * Math.exp(-t * 0.9) * Math.min(1, (2.6 - t) * 3); } return layer(2.6, s, 0.75, [o, 1], [metal(s, n, [640, 1200, 2300], 0.04, 1, 0.2, 1), 0.5]); },
+  power_on: (s, n) => { const o = buf(s, 1.9); let p = 0; for (let i = 0; i < o.length; i++) { const t = i / s, f = 12 + 37 * Math.min(1, t / 1.5); p += (TAU * f) / s; o[i] = Math.tanh(Math.sin(p) * 3.4) * Math.min(1, t * 4) * Math.min(1, (1.9 - t) * 2.4); } return layer(1.9, s, 0.65, [o, 0.8], [metal(s, n, [640, 1200, 2300], 0.05, 1, 0.24, 1), 0.7]); },
+  beep: (s, n) => { const o = buf(s, 0.13), f = 1650 + (n % 3) * 90; for (let i = 0; i < o.length; i++) { const t = i / s; o[i] = Math.tanh(Math.sin(TAU * f * t) * 1.6) * Math.min(1, t * 400) * Math.min(1, (0.13 - t) * 120); } return norm(o, 0.2); },
+  lens: (s, n) => layer(0.3, s, 0.24, [metal(s, n, [3100, 4700], 0.007, 0.9, 0.05, 1), 1], [hiss(s, n, 0.2, (t) => 1500 + 900 * t, 9, (t) => Math.sin(Math.min(1, t / 0.2) * Math.PI)), 0.6, 0.04]),
+  paper: (s, n) => layer(0.5, s, 0.3, [grains(s, n, 0.45, 60, [1800, 7000], 1.4, [0.004, 0.02], (t) => Math.sin(Math.min(1, t) * Math.PI)), 1], [hiss(s, n, 0.4, () => 3200, 0.6, (t) => Math.sin(Math.min(1, t / 0.4) * Math.PI) ** 2), 0.5]),
+  brakes: (s, n) => layer(1.4, s, 0.45, [hiss(s, n, 0.8, (t) => 1900 - 300 * t, 34, (t) => Math.sin(Math.min(1, t / 0.8) * Math.PI) ** 1.5), 0.7], [hiss(s, n + 1, 0.5, (t) => 3600 - 2200 * t, 0.7, (t) => Math.exp(-t / 0.13)), 0.9, 0.8]),
+  mark: (s, n) => metal(s, n, [1980, 2960], 0.05, 0.1, 0.2, 0.16),
   syringe: (s, n) => layer(0.7, s, 0.32, [metal(s, n, [2600, 4100], 0.01, 1, 0.06, 1), 0.7], [hiss(s, n, 0.45, () => 5200, 1.4, (t) => Math.sin(Math.min(1, t / 0.45) * Math.PI)), 0.6, 0.12]),
 };
 
 /** Seamless loops: crossfade the end into the start. */
-export function loop(sr: number, kind: 'wind' | 'zip' | 'fire' | 'siren', len = 7): Clip {
+export function loop(sr: number, kind: 'wind' | 'zip' | 'fire' | 'siren' | 'engine' | 'truck' | 'drone' | 'hum', len = 7): Clip {
   let phase = 0, pop = 0, popF = 2000; const spit = new Bp(sr);
   const fade = 1, r = new Rng(kind === 'wind' ? 5 : 8), n = Math.floor((len + fade) * sr), raw = new Float32Array(n), a = new Bp(sr), b = new Bp(sr), c = new Lp(sr);
   // Flames breathe slowly and spit at random
   const fire = (x: number, t: number): number => { if (r.next() < 9 / sr) { pop = r.range(0.4, 1.6); popF = r.range(1300, 4600); } pop *= 1 - 260 / sr; return c.run(x, 240) * (1.5 + 0.5 * Math.sin(t * 2.1) * Math.sin(t * 5.3)) + a.run(x, 620, 0.8) * 0.1 + spit.run(x, popF, 5) * pop; };
   // A motor winding up and down. Six seconds hold a whole number of waves, so the loop joins
   const siren = (x: number, t: number): number => { phase += (TAU * (465 - 165 * Math.cos((TAU * t) / 6))) / sr; let v = 0; for (let h = 1; h < 7; h++) v += Math.sin(phase * h) / (h + 0.4); return Math.tanh(v * 1.4) * (0.86 + 0.14 * Math.sin(t * 57)) + c.run(x, 900) * 0.12; };
+  // Everything here turns a whole number of times in the loop, so it joins. A diesel is knocks, not a note
+  const diesel = (x: number, t: number, f: number, rough: number): number => { const p = TAU * f * t, k = Math.pow(0.5 + 0.5 * Math.sin(p), 7), k2 = Math.pow(0.5 + 0.5 * Math.sin(p * 0.5 + 0.7), 9); return Math.sin(p) * 0.55 + Math.sin(p * 2 + 0.5) * 0.3 + a.run(x, 420, 1.3) * k * rough + b.run(x, 1350, 2.4) * k2 * rough * 0.55 + c.run(x, 190) * 1.5 * (0.5 + k); };
+  // Heavy aircraft a long way up: four engines that never quite agree
+  const drone = (x: number, t: number): number => { let v = 0; for (const [f, g] of [[57, 1], [57.5, 0.9], [58.25, 0.8], [114.5, 0.4], [115.5, 0.35], [171.25, 0.16]] as const) v += Math.sin(TAU * f * t + g * 5) * g; return v * 0.5 + c.run(x, 130) * 2.2; };
+  // A big motor turning behind concrete
+  const hum = (x: number, t: number): number => Math.sin(TAU * 50 * t) + 0.5 * Math.sin(TAU * 100 * t + 1) + 0.22 * Math.sin(TAU * 200 * t + 2) + 0.12 * Math.sin(TAU * 300 * t) + c.run(x, 220) * (1.1 + 0.7 * Math.sin(TAU * 0.5 * t)) + a.run(x, 880, 14) * 0.12 * (1 + Math.sin(TAU * 0.5 * t));
   for (let i = 0; i < n; i++) {
     const t = i / sr, x = r.range(-1, 1);
     raw[i] = kind === 'wind'
       ? c.run(x, 260) * 1.6 + a.run(x, 430 + 170 * Math.sin(t * 0.9) + 60 * Math.sin(t * 2.3), 5) * 0.16 * (1 + Math.sin(t * 0.9)) + b.run(x, 1250 + 240 * Math.sin(t * 1.4), 9) * 0.03 * (1 + Math.sin(t * 1.4 + 1))
       : kind === 'zip' ? a.run(x, 1750, 7) * 0.7 + b.run(x, 3300, 10) * 0.35 + c.run(x, 200) * 0.6
-      : kind === 'fire' ? fire(x, t) : siren(x, t);
+      : kind === 'fire' ? fire(x, t) : kind === 'engine' ? diesel(x, t, 25, 1) : kind === 'truck' ? diesel(x, t, 19, 1.5) : kind === 'drone' ? drone(x, t) : kind === 'hum' ? hum(x, t) : siren(x, t);
   }
   const o = new Float32Array(Math.floor(len * sr)), f = Math.floor(fade * sr);
   for (let i = 0; i < o.length; i++) o[i] = i < f ? raw[i]! * Math.sqrt(i / f) + raw[o.length + i]! * Math.sqrt(1 - i / f) : raw[i]!;

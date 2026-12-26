@@ -1,6 +1,7 @@
 import { CompressedCubeTexture, Group, HalfFloatType, LinearFilter, LinearMipmapLinearFilter, Loader, Mesh, type MeshStandardMaterial, NoColorSpace, Object3D, RepeatWrapping, RGBAFormat, SRGBColorSpace, Texture, TextureLoader } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { WeaponId } from '../sim/world';
+import { readySimplifier } from './reach';
 
 const files = import.meta.glob(['../../assets/{guns,people,props,trees,materials,landscape}/*.{glb,webp,bin}'], { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
 const url = (path: string): string => { const u = files[`../../assets/${path}`]; if (!u) throw new Error(`Missing asset ${path}`); return u; };
@@ -58,6 +59,7 @@ export async function loadAssets(progress: (f: number) => void, small = false): 
     tex('landscape/mountain_normal.webp', false, false, false), tex('landscape/mountain_mask.webp', false, false, false),
     track('landscape/mountains.bin', async () => { const r = await fetch(url('landscape/mountains.bin')); if (!r.ok) throw new Error(String(r.status)); return new Uint16Array(await r.arrayBuffer()); }),
   ]);
+  await readySimplifier();
   if (small) { // weak graphics chips share the computer's memory: a quarter of the pixels
     const seen = new Set<unknown>(), all: Texture[] = [normal, mask, ...treeList.map(([, x]) => x), ...scanList.flatMap(([, m]) => [m.c, m.n, m.r])];
     for (const g of [nature, yusuf, soldier, ...gunList.map(([, x]) => x)]) g.traverse((o) => { if (o instanceof Mesh) { const m = o.material as MeshStandardMaterial; for (const x of [m.map, m.normalMap, m.roughnessMap]) if (x) all.push(x); } });

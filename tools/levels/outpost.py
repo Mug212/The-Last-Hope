@@ -93,7 +93,8 @@ chatter=[["How long since you slept in a bed?","A real one? Before the snow.","T
 # What is drawn: pieces from assets/props/outpost.glb (tools/blender/outpost.py), in the same places as the solids above
 M=[]
 def put(m,x,z,y=0,r=0,s=None): M.append({'m':m,'p':[round(x,3),y,round(z,3)],**({'r':r} if r else {}),**({'s':s} if s else {})})
-put('barracks',-14.5,-13.25); put('watchroom',14.5,-12); put('shed',-24,8); put('truck',-24,8); put('tower',TX,TZ)
+put('barracks',-14.5,-13.25); put('leaf',-18.55,-16.965,.03,180); put('leaf',-10.45,-9.535,.03) # its two doors, standing open
+put('watchroom',14.5,-12); put('shed',-24,8); put('truck',-24,8); put('tower',TX,TZ)
 for x,z,w,r in ((6.2,17.4,3.2,0),(-6.4,17.8,2.6,18),(1.6,-6.2,2.8,0),(17,2.4,2.6,90),(-13.2,-4.2,2.4,12)): put('bags',x,z,r=r,s=[round(w/2.6,3),1,1])
 for o in list(S):
     if o.get('note')=='barrier': put('tblock',o['p'][0],o['p'][2],r=o.get('r',0))

@@ -8,7 +8,8 @@ import { newHit, type Command, type Gait, type SimEvents, type Stance, type Stat
 export interface Ladder { id: string; base: V3; yaw: number; height: number }
 export interface Zipline { id: string; a: V3; b: V3 }
 export interface Rappel { id: string; top: V3; yaw: number; height: number }
-export type Traversal = 'none' | 'mantle' | 'ladder' | 'zip' | 'rappel';
+export type Traversal = 'none' | 'mantle' | 'ladder' | 'zip' | 'rappel' | 'ride';
+export interface Seat { at: V3; out: V3; yaw: number }
 
 const HANG = 2.12;
 
@@ -45,6 +46,8 @@ export class Player {
   aiming = false;
   /** Pulling a body along: slow, and only the pistol in the free hand. */
   dragging = false;
+  /** Binoculars at his eyes, or a map in his hands. */
+  glass = false; reading = false;
   /** 0..1, the shawl drawn over him while he lies still. */
   shawl = 0;
 
@@ -61,6 +64,7 @@ export class Player {
   private ladder: Ladder | null = null;
   private zip: Zipline | null = null;
   private rope: Rappel | null = null;
+  private seat: Seat | null = null;
   private along = 0;
   private speed = 0;
 
@@ -73,7 +77,7 @@ export class Player {
     this.eye = this.prevEye = tuning.body.eyeStand;
     this.lean = this.prevLean = this.dip = this.prevDip = this.third = this.prevThird = 0;
     this.health = tuning.body.health; this.syringes = tuning.body.syringes; this.healing = -1;
-    this.stamina = tuning.move.stamina; this.dead = false; this.dragging = false; this.shawl = 0; this.running = false; this.tired = false;
+    this.stamina = tuning.move.stamina; this.dead = false; this.dragging = this.glass = this.reading = false; this.seat = null; this.shawl = 0; this.running = false; this.tired = false;
     this.airPeak = p.y; this.lastGroundY = p.y; this.grounded = true;
     this.phys.setHeight(this.pos, tuning.body.stand);
     this.phys.place(this.pos);
@@ -96,7 +100,7 @@ export class Player {
   }
 
   /** Hands are full: no weapon use. */
-  get busy(): boolean { return this.traversal !== 'none' || this.healing >= 0 || this.dead; }
+  get busy(): boolean { return this.traversal !== 'none' || this.healing >= 0 || this.dead || this.glass || this.reading; }
 
   step(cmd: Command, dt: number): void {
     copy(this.prevPos, this.pos);
@@ -117,6 +121,7 @@ export class Player {
       case 'ladder': this.stepLadder(cmd, dt); break;
       case 'zip': this.stepZip(cmd, dt); break;
       case 'rappel': this.stepRappel(cmd, dt); break;
+      case 'ride': this.stepRide(cmd, dt); break;
     }
     if (this.traversal !== 'none') { this.gait = 'still'; this.lean = damp(this.lean, 0, 10, dt); }
     if (this.pos.y < -40) this.die();
@@ -188,6 +193,7 @@ export class Player {
     if (this.aiming && gait !== 'prone') sp *= m.aimScale;
     if (this.healing >= 0) sp = Math.min(sp, 1.4);
     if (this.dragging) sp = Math.min(sp, m.dragSpeed);
+    if (this.glass || this.reading) sp = Math.min(sp, tuning.glass.speed);
     if (Math.abs(this.lean) > 0.3) sp *= 0.6;
     const s = Math.sin(this.yaw), c = Math.cos(this.yaw);
     const l = Math.hypot(cmd.moveX, cmd.moveZ) || 1;
@@ -418,6 +424,16 @@ export class Player {
       this.traversal = 'mantle';
     }
   }
+
+  /** Under the tarpaulin of something that drives by itself. */
+  ride(seat: Seat): void { this.setStance('crouch'); this.seat = seat; this.yaw = seat.yaw; this.pitch = 0; set(this.vel, 0, 0, 0); copy(this.pos, seat.at); copy(this.prevPos, seat.at); this.traversal = 'ride'; this.gripped = true; this.bus.emit('traverse', { kind: 'ride', phase: 'start', pos: { ...this.pos } }); }
+  private stepRide(cmd: Command, dt: number): void {
+    const s = this.seat!; copy(this.pos, s.at); this.eye = damp(this.eye, tuning.body.eyeCrouch, 8, dt); this.phys.place(this.pos);
+    if (cmd.hop || cmd.interact && !this.gripped) { copy(this.pos, s.out); this.seat = null; this.finish(); this.grounded = false; }
+    this.gripped = cmd.interact;
+  }
+  /** He still holds the key that got him in. */
+  private gripped = true;
 
   private rungs(moved: number, every: number, kind: 'ladder' | 'zip' | 'rappel', noise: number): void {
     this.strideDist += moved;

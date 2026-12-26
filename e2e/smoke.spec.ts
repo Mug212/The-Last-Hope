@@ -29,7 +29,7 @@ test('boot, play, shoot every weapon, die, restart, pause, leave', async ({ page
 });
 
 test('outpost: guards talk, fight, win, lose, and a surrendered man is left alone', async ({ page }) => {
-  const errors = watch(page); await menu(page, '/?seed=3', 'Enter the outpost'); await play(page); const cold = <T>(f: (c: any) => T): Promise<T> => page.evaluate(`(${f.toString()})(window.__COLD__)`) as Promise<T>;
+  const errors = watch(page); await menu(page, '/?place=outpost&seed=3', 'Enter the outpost'); await play(page); const cold = <T>(f: (c: any) => T): Promise<T> => page.evaluate(`(${f.toString()})(window.__COLD__)`) as Promise<T>;
   // Seen in the open: shouts with subtitles, an arc towards the man, hits, and a fresh start after death
   await cold((c) => { c.teleport(2, 0.02, 20); for (let i = 0; i < 300 && c.read().health === 100; i++) c.step(4); }); expect((await read(page)).health).toBeLessThan(100);
   await expect(page.locator('.talk p').first()).toBeAttached(); expect(await cold(() => [...document.querySelectorAll('.arcs path')].some((p) => (p as SVGElement).style.opacity !== '0'))).toBe(true);
@@ -40,6 +40,35 @@ test('outpost: guards talk, fight, win, lose, and a surrendered man is left alon
   expect((await read(page)).state).toBe('DEAD'); await expect(page.getByText('Yusuf does not harm a man who has given up.')).toBeVisible(); await cold((c) => c.step(340)); expect((await read(page)).state).toBe('PLAYING');
   // All five out: it is quiet. Everything falls, drops and lies without a warning in the console
   await cold((c) => { const G = c.game.level.sim.guards; for (let i = 0; i < 5; i++) { G.kill(c.guard(i), { x: i - 2, y: 0, z: 1 }, 'bullet'); c.step(40); } }); await expect(page.getByText('The outpost is quiet.')).toBeVisible(); expect(errors).toEqual([]);
+});
+
+test('COLD OPEN: choose a way in, glass, map, pause, die, and carry it to the end', async ({ page }) => {
+  test.setTimeout(90000); const errors = watch(page); await menu(page, '/?place=cold_open&mute&seed=3', 'Begin COLD OPEN'); const cold = <T>(f: (c: any) => T): Promise<T> => page.evaluate(`(${f.toString()})(window.__COLD__)`) as Promise<T>;
+  const tap = (k: string): Promise<void> => page.evaluate((a) => { const c = (window as unknown as W).__COLD__; c.act(a, true); c.step(1); c.act(a, false); c.step(8); }, k);
+  await page.getByRole('radio', { name: /The road/ }).check(); await play(page); expect((await read(page)).pos.z).toBeGreaterThan(100); await expect(page.getByText('Copy the strike list from the server room.').first()).toBeAttached();
+  // Binoculars, then the children's map, then the captured terminal. The world goes on behind them
+  await tap('glass'); await expect(page.locator('.glass')).toBeVisible(); await tap('glass'); await expect(page.locator('.glass')).toBeHidden();
+  await tap('map'); await expect(page.locator('.map canvas')).toBeVisible(); await expect(page.locator('.map.screen-map')).toHaveCount(0); const t0 = (await read(page)).tick;
+  await cold((c) => { c.game.level.sim.mission.terminal = true; c.step(30); }); await expect(page.locator('.map.screen-map canvas')).toBeVisible(); expect((await read(page)).tick).toBeGreaterThan(t0); await tap('map'); await expect(page.locator('.map')).toBeHidden();
+  // What is left to do stands on the pause screen
+  await cold((c) => c.game.pauseNow()); await expect(page.locator('.tasks li')).toHaveCount(3); await expect(page.getByRole('button', { name: 'Leave the mission' })).toBeVisible(); await page.getByRole('button', { name: 'Resume' }).click(); expect((await read(page)).state).toBe('PLAYING');
+  // Death sends him back to the way in he chose, with a base that has forgotten him
+  await cold((c) => { const s = c.game.level.sim; s.mission.doors.list[0].open = true; c.teleport(120, 60, 120); c.step(300); }); expect((await read(page)).state).toBe('DEAD'); await cold((c) => c.step(160)); const again = await read(page); expect(again).toMatchObject({ state: 'PLAYING', health: 100 }); expect(again.pos.z).toBeGreaterThan(100);
+  expect(await cold((c) => { const m = c.game.level.sim.mission; return [m.terminal, m.doors.list[0].open, m.ready]; })).toEqual([false, false, false]);
+  // Power out and back, the truck on its way, then home
+  await cold((c) => { const m = c.game.level.sim.mission, at = (id: string): any => m.points.find((u: any) => u.id === id); at('generator').act(); c.step(30); m.clock = 10440; c.step(400); });
+  await cold((c) => { const s = c.game.level.sim, m = s.mission; for (const o of m.spec.objectives) m.done.add(o.id); m.radar = false; const e = m.spec.exit.at; s.player.spawn({ x: e.x, y: e.y, z: e.z + 2.4 }, 0); for (let i = 0; i < 200 && c.state !== 'COMPLETE'; i++) c.step(2); });
+  await expect(page.getByRole('heading', { name: 'The radar is dark' })).toBeVisible(); await expect(page.getByText('Men who will not go home')).toBeVisible(); await cold((c) => c.step(60));
+  await page.getByRole('button', { name: 'Go in again' }).click(); await expect.poll(async () => (await read(page)).state).toBe('PLAYING'); expect(await cold((c) => c.game.level.sim.mission.radar)).toBe(true);
+  await cold((c) => c.game.pauseNow()); await page.getByRole('button', { name: 'Leave the mission' }).click(); expect((await read(page)).state).toBe('MENU'); expect(errors).toEqual([]);
+});
+
+test('COLD OPEN survives a lost graphics driver', async ({ page }) => {
+  const errors = watch(page); await menu(page, '/?place=cold_open&mute', 'Begin COLD OPEN'); await play(page); const bright = (): Promise<number> => page.evaluate(() => { const c = (window as unknown as W).__COLD__, k = document.querySelector('canvas')!, g = k.getContext('webgl2')!; c.film([-34, 1.65, -25], [-39, 1.2, -31], 60); c.step(3); const n = g.drawingBufferWidth * 40 * 4, p = new Uint8Array(n); c.game.view.render(); g.readPixels(0, 60, g.drawingBufferWidth, 40, g.RGBA, g.UNSIGNED_BYTE, p); let s = 0; for (let i = 0; i < n; i += 4) s += p[i]!; return s / (n / 4); });
+  const before = await bright(); expect(before).toBeGreaterThan(30); // lamplight on the snow before the hut
+  await page.evaluate(() => { const c = (window as unknown as W).__COLD__; c.free(); const x = document.querySelector('canvas')!.getContext('webgl2')!.getExtension('WEBGL_lose_context')!; x.loseContext(); setTimeout(() => x.restoreContext(), 600); });
+  await expect(page.getByText('The graphics are back.')).toBeVisible(); await page.getByRole('button', { name: 'Resume' }).click(); expect(Math.abs((await bright()) - before)).toBeLessThan(before * 0.12);
+  expect(errors.filter((e) => !/context (lost|restored)/i.test(e))).toEqual([]);
 });
 
 test('real mouse and keys: lock, look, walk, fire, unlock pauses', async ({ page }) => {
@@ -82,8 +111,9 @@ test('no WebGL 2 gives a clear message', async ({ page }) => {
 });
 test('production build: clean console, no test hook, nothing from other servers', async ({ page }) => {
   const errors = watch(page), outside: string[] = []; page.on('request', (r) => { if (!r.url().startsWith('http://localhost:5185') && !/^(data|blob):/.test(r.url())) outside.push(r.url()); });
-  await menu(page, 'http://localhost:5185/', 'Enter the outpost'); expect(await page.evaluate(() => '__COLD__' in window)).toBe(false);
+  await menu(page, 'http://localhost:5185/', 'Begin COLD OPEN'); expect(await page.evaluate(() => '__COLD__' in window)).toBe(false);
   await page.getByRole('button', { name: 'Go to the range' }).click(); await expect(page.getByRole('button', { name: 'Enter the range' })).toBeEnabled({ timeout: 40000 });
   await page.getByRole('button', { name: 'Go to the outpost' }).click(); await expect(page.getByRole('button', { name: 'Enter the outpost' })).toBeEnabled({ timeout: 40000 });
-  await page.getByRole('button', { name: 'Enter the outpost' }).click(); await page.waitForTimeout(1500); expect(errors).toEqual([]); expect(outside).toEqual([]);
+  await page.getByRole('button', { name: 'Enter the outpost' }).click(); await page.waitForTimeout(1500);
+  await page.goto('http://localhost:5185/'); await expect(page.getByRole('button', { name: 'Begin COLD OPEN' })).toBeEnabled({ timeout: 40000 }); await page.getByRole('button', { name: 'Begin COLD OPEN' }).click(); await page.waitForTimeout(2500); expect(errors).toEqual([]); expect(outside).toEqual([]);
 });

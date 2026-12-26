@@ -9,12 +9,13 @@ import type { Player } from '../sim/player';
 import type { Tracks } from '../sim/tracks';
 import type { HitVolume, HitVolumes } from '../sim/volumes';
 import { newHit, PLAYER, type GuardState, type SimEvents, type StaticWorld } from '../sim/world';
-import { angle, flat, Guard, yawTo, type GuardSpec, type Report } from './guard';
+import { angle, flat, Guard, yawTo, type Duty, type GuardSpec, type Report } from './guard';
 import type { Nav } from './nav';
 import { carries, clear, look, sightRate, zoneOf, type Look } from './senses';
 
 export interface GuardDeps { world: StaticWorld; nav: Nav; bus: Bus<SimEvents>; rng: Rng; bullets: Bullets; volumes: HitVolumes; player: Player; lights: Lights; tracks: Tracks; leaves: Foliage }
-export interface Evidence { kind: 'body' | 'lamp'; ref: number; pos: V3; known: boolean }
+/** `name` is what a door leads to. */
+export interface Evidence { kind: 'body' | 'lamp' | 'wire' | 'door'; ref: number; pos: V3; known: boolean; name?: string }
 
 const WINDS = ['north', 'north-west', 'west', 'south-west', 'south', 'south-east', 'east', 'north-east'];
 const compass = (from: V3, to: V3): string => WINDS[Math.round(((yawTo(from, to) + Math.PI * 2) % (Math.PI * 2)) / (Math.PI / 4)) % 8]!;
@@ -31,6 +32,8 @@ export class Guards {
   readonly net = { at: v3(), t: -1e9 };
   /** Conversations from the level file, two voices taking turns. */
   talk: string[][] = [];
+  /** Set by a mission: wedged doors, noisy engines, and whether the alarm has power. */
+  gate: { stops(from: V3, to: V3): boolean } | null = null; mask: (p: V3) => number = () => 1; power: () => boolean = () => true;
   private opened = false;
   private roll = { t: tuning.guard.rollCall, i: -1, next: 0, missing: [] as Guard[] };
   private quiet: { g: Guard; t: number; asked: boolean } | null = null;
@@ -52,7 +55,7 @@ export class Guards {
   }
 
   reset(): void {
-    this.clock = 0; this.evidence.length = 0; this.alarm.on = false; this.alarm.t = 0; this.net.t = -1e9; this.opened = false; this.quiet = null; this.chat = null; this.chatT = 8;
+    this.clock = 0; this.evidence.length = 0; this.alarm.on = false; this.alarm.t = 0; this.net.t = -1e9; this.deadT = -1e9; this.opened = false; this.quiet = null; this.chat = null; this.chatT = 8;
     this.roll = { t: tuning.guard.rollCall, i: -1, next: 0, missing: [] };
     for (const g of this.list) g.reset();
   }
@@ -72,6 +75,7 @@ export class Guards {
     if (tick % 12 === 0) this.shooters();
     for (const g of this.list) {
       copy(g.prev, g.pos); g.prevYaw = g.yaw;
+      if (g.aboard) { g.job = 'look'; g.settle(dt); g.place(); if (g.alive) continue; }
       if (g.state === 'Dead') { this.fall(g, dt); continue; }
       if (g.state === 'Surrendered') { g.stateT += dt; g.settle(dt); g.place(); continue; }
       g.stateT += dt; g.suppressed = Math.max(0, g.suppressed - dt * 0.55);
@@ -108,7 +112,8 @@ export class Guards {
   }
 
   private hear(g: Guard, at: V3, radius: number, cause: string, dir?: V3): void {
-    const t = tuning.guard, w = this.d.bullets.wind, r = carries(this.d.world, at, g, radius, Math.hypot(w.x, w.z)), d = dist(at, g.pos);
+    if (g.aboard) return;
+    const t = tuning.guard, w = this.d.bullets.wind, r = carries(this.d.world, at, g, radius < 60 ? radius * this.mask(g.pos) : radius, Math.hypot(w.x, w.z)), d = dist(at, g.pos);
     if (d >= r) return;
     const loud = 1 - d / r, shot = cause === 'shot' && radius >= 100;
     if (g.asleep) { if (g.dressT <= 0 && shot && loud > 0.3) { g.dressT = t.dress; this.note(g, 'Woken by a shot'); } return; }
@@ -128,7 +133,7 @@ export class Guards {
     g.detect = Math.min(0.92, g.detect + loud * 0.25); g.heardN += loud > 0.5 ? 2 : 1;
     if (!calm(g.state)) { if (g.state === 'Investigating' && g.heardN > 2) g.stop(); return; }
     if (g.heardN >= 5 || loud > 0.62) { this.say(g, pick(this.d.rng, ['What was that?', 'Did you hear that?', 'Hello?'])); this.enter(g, 'Investigating', `Heard ${cause === 'step' ? 'footsteps' : cause} ${d.toFixed(0)} m ${compass(g.pos, at)}`); }
-    else if (g.state !== 'Curious') this.enter(g, 'Curious', `Heard ${cause === 'step' ? 'a step' : cause} ${d.toFixed(0)} m ${compass(g.pos, at)}`);
+    else if (g.state !== 'Curious' && (g.heardN >= 3 || loud > 0.5 || cause !== 'step')) this.enter(g, 'Curious', `Heard ${cause === 'step' ? 'a step' : cause} ${d.toFixed(0)} m ${compass(g.pos, at)}`);
   }
 
   /** Twice a second: bodies, dark lamps and footprints. */
@@ -150,11 +155,18 @@ export class Guards {
     }
     if (!calm(g.state) && g.state !== 'Investigating') return;
     if (g.state !== 'Investigating') for (const e of this.evidence) {
-      if (e.kind !== 'lamp' || e.known || dist(e.pos, g.pos) > t.lampSight || !zoneOf(g, e.pos, false) || !clear(this.d.world, this.a, set(this.b, e.pos.x, e.pos.y - 0.2, e.pos.z))) continue;
+      if (e.known || e.kind === 'body') continue;
+      if (e.kind !== 'lamp') {
+        if (dist(e.pos, g.pos) > (e.kind === 'wire' ? t.wireSight : t.doorSight) || !zoneOf(g, e.pos, false) || !clear(this.d.world, this.a, set(this.b, e.pos.x, e.pos.y, e.pos.z))) continue;
+        e.known = true; g.scared = true; if (!this.d.nav.snap(e.pos, g.known, 3)) copy(g.known, g.pos); g.knownT = this.clock; const wire = e.kind === 'wire';
+        this.say(g, wire ? 'The wire is cut!' : `Who left ${e.name ?? 'this door'} open?`); this.enter(g, 'Investigating', wire ? 'Found the wire cut' : `Found ${e.name ?? 'a door'} standing open`); if (wire) this.report(g, 'wire'); return;
+      }
+      if ( dist(e.pos, g.pos) > t.lampSight || !zoneOf(g, e.pos, false) || !clear(this.d.world, this.a, set(this.b, e.pos.x, e.pos.y - 0.2, e.pos.z))) continue;
       e.known = true; g.scared = true; if (!this.d.nav.snap(e.pos, g.known, 6)) copy(g.known, g.pos); g.knownT = this.clock; this.say(g, 'Lamp is out. It was working a minute ago.'); this.enter(g, 'Investigating', 'A lamp has gone dark'); return;
     }
     const q = this.d.tracks.near(g.pos, t.trackSight, t.trackAge, g.trail);
-    if (q && (g.trail >= 0 || this.d.rng.next() < 0.5) && (dist(q.pos, g.pos) < 1.8 || zoneOf(g, q.pos, false))) {
+    const lit = q && g.trail < 0 ? this.d.lights.at(set(this.b, q.pos.x, q.pos.y + 0.3, q.pos.z)) : 1; // by moonlight he has to come upon them
+    if (q && dist(q.pos, g.pos) < t.trackSight * (0.3 + 0.7 * lit) && (g.trail >= 0 || this.d.rng.next() < 0.1 + 0.4 * lit) && (dist(q.pos, g.pos) < 1.8 || zoneOf(g, q.pos, false)) && clear(this.d.world, this.a, set(this.b, q.pos.x, q.pos.y + 0.12, q.pos.z))) {
       const first = g.trail < 0; g.trail = q.n; copy(g.known, q.pos); g.knownT = this.clock;
       if (g.state !== 'Investigating') { g.scared = true; if (first) this.say(g, pick(this.d.rng, ['Footprints. Not ours.', 'Fresh tracks here.'])); this.enter(g, 'Investigating', 'Fresh footprints in the snow'); } else this.go(g, q.pos, t.brisk);
     }
@@ -168,7 +180,7 @@ export class Guards {
   enter(g: Guard, to: GuardState, why: string): void {
     if (g.state === to || g.state === 'Dead') return;
     const from = g.state; this.note(g, why, to); g.state = to; g.stateT = 0; g.stop(); g.face = null; g.wantCrouch = false; g.cover = null; g.coverT = 0; g.mate = null; g.wait = 0; g.job = 'walk';
-    g.wantRaise = to === 'Combat' || to === 'Hunting' || to === 'Searching'; if (to === 'Routine') { g.heardN = 0; g.trail = -1; }
+    g.duty = null; g.wantRaise = to === 'Combat' || to === 'Hunting' || to === 'Searching'; if (to === 'Routine') { g.heardN = 0; g.trail = -1; }
     if (to === 'Dead' || to === 'Surrendered') g.runner = false;
     if (this.chat && (this.chat.a === g || this.chat.b === g)) this.chat = null;
     this.d.bus.emit('guard', { id: g.id, from, to, why });
@@ -217,9 +229,10 @@ export class Guards {
 
   /** The same round, faster, looking about, and never alone if there is company. */
   private uneasy(g: Guard, dt: number): void {
+    if (g.spec.role === 'post' || g.spec.role === 'operator') { this.routine(g, dt, 1.55); return; }
     if (g.stateT > 4 && (!g.mate || !g.mate.active || g.mate.state !== 'Uneasy')) {
       g.mate = null; let best = 40; // the later one joins the earlier one, so pairs never chase each other
-      for (const o of this.list) if (o.n < g.n && o.state === 'Uneasy' && !o.mate && !o.asleep && !this.list.some((x) => x !== g && x.mate === o)) { const d = flat(o.pos, g.pos); if (d < best) { best = d; g.mate = o; } }
+      for (const o of this.list) if (o.n < g.n && o.state === 'Uneasy' && o.spec.role !== 'post' && o.spec.role !== 'operator' && !o.mate && !o.asleep && !this.list.some((x) => x !== g && x.mate === o)) { const d = flat(o.pos, g.pos); if (d < best) { best = d; g.mate = o; } }
       if (g.mate) { this.note(g, `Walks with ${g.mate.spec.name}`); g.stop(); g.wait = 0; }
     }
     if (!g.mate) { this.routine(g, dt, 1.55); return; }
@@ -234,6 +247,7 @@ export class Guards {
     const t = tuning.guard; g.wantRaise = g.scared;
     if (!g.goal) { if (!this.go(g, g.known, g.scared ? t.brisk : 1.6)) { if (!this.d.nav.snap(g.known, this.b, 6) || !this.go(g, this.b, t.brisk)) g.goal = { ...g.pos }; } g.wait = 0; return; }
     if (g.path.length) return;
+    const job = g.duty; if (job && flat(g.pos, job.at) < 2.4) { g.job = 'repair'; g.wantRaise = false; g.face = yawTo(g.pos, job.at); job.t -= dt; if (job.t <= 0) { job.done(); this.say(g, 'That did it. Power is back.', false, 'radio'); this.rest(g, 'Mended it'); } return; }
     // Looks left, right and behind before he gives up
     if (g.wait === 0) { g.moveT = g.yaw; }
     g.wait += dt; const i = Math.floor(g.wait / 1.5); g.face = g.moveT + [0, 1, -1, 2.6][Math.min(3, i)]!;
@@ -273,8 +287,8 @@ export class Guards {
     const t = tuning.guard, r = this.d.rng;
     if (this.d.player.dead) { this.rest(g, 'It is over'); return; }
     if (!g.sees && this.clock - g.knownT > t.huntAfter) { this.say(g, pick(r, ['Lost him!', 'Where did he go?', 'He moved!']), true); this.enter(g, 'Hunting', `Lost sight of him ${t.huntAfter} s ago`); return; }
-    if (!this.alarm.on && this.alarm.spots.length && !this.list.some((o) => o.runner && o.active)) {
-      let best: Guard | null = null, len = 70; for (const o of this.list) if (o.active && !o.asleep && !o.call && (o.state === 'Combat' || o.state === 'Hunting')) { const d = Math.min(...this.alarm.spots.map((s) => flat(s, o.pos))) + (o.sees ? 6 : 0); if (d < len) { len = d; best = o; } }
+    if (!this.alarm.on && this.alarm.spots.length && this.clock - this.deadT > 60 && !this.list.some((o) => o.runner && o.active)) {
+      let best: Guard | null = null, len = 70; for (const o of this.list) if (o.active && !o.asleep && !o.call && o.spec.role !== 'post' && (o.state === 'Combat' || o.state === 'Hunting')) { const d = Math.min(...this.alarm.spots.map((s) => flat(s, o.pos))) + (o.sees ? 6 : 0); if (d < len) { len = d; best = o; } }
       if (best) { best.runner = true; best.stop(); this.say(best, 'Going for the alarm!', true); this.note(best, 'Runs for the alarm button'); if (best === g) return; }
     }
     if (g.health < tuning.damage.guardHealth * 0.5 || g.suppressed > 0.9) this.maybeGiveUp(g, dt); if (g.state !== 'Combat') return;
@@ -425,7 +439,7 @@ export class Guards {
   // ---- Radio, alarm, sleep ----
   private report(g: Guard, kind: Report, text?: string): void {
     if (!g.spec.radio || g.call || !g.active || this.list.some((o) => o.call?.kind === kind) || (kind === 'shots' && this.clock - this.net.t < 15)) return;
-    const words = { contact: this.where(g), body: 'We have a man down. Repeat, man down!', shots: 'Shots near my post. Checking.', missing: 'He is not answering.', clear: 'All quiet.' };
+    const words = { contact: this.where(g), body: 'We have a man down. Repeat, man down!', shots: 'Shots near my post. Checking.', missing: 'He is not answering.', clear: 'All quiet.', wire: 'The wire has been cut here. Somebody is inside.', power: 'Power is out.' };
     g.call = { kind, at: { ...g.known }, t: 0, text: text ?? words[kind] }; this.d.bus.emit('radio', { id: g.id, phase: 'start', pos: { ...g.pos } }); this.say(g, g.call.text, false, 'radio');
   }
   private where(g: Guard): string {
@@ -438,7 +452,7 @@ export class Guards {
     const others = this.list.filter((o) => o !== g && o.active && !o.asleep && o.spec.radio && o.state !== 'Combat').sort((x, y) => flat(x.pos, c.at) - flat(y.pos, c.at));
     others.forEach((o, i) => {
       o.scared = true;
-      if (c.kind === 'contact' ? flat(o.pos, c.at) < 90 : i < 2) { this.remember(o, c.at, 4); this.enter(o, c.kind === 'contact' ? 'Hunting' : 'Searching', `Radio: ${g.spec.name} reported ${c.kind === 'body' ? 'a body' : c.kind}`); }
+      if (c.kind === 'contact' ? flat(o.pos, c.at) < 90 : i < 2) { this.remember(o, c.at, 4); this.enter(o, c.kind === 'contact' ? 'Hunting' : 'Searching', `Radio: ${g.spec.name} reported ${c.kind === 'body' ? 'a body' : c.kind === 'wire' ? 'cut wire' : c.kind}`); }
       else if (o.state === 'Routine' || o.state === 'Curious') this.enter(o, 'Uneasy', `Radio: ${g.spec.name} reported ${c.kind === 'body' ? 'a body' : c.kind}`);
     });
   }
@@ -464,18 +478,32 @@ export class Guards {
     for (const m of r.missing) { m.missed = true; this.sendPair(this.post(m), `${m.spec.name} missed the roll call`); }
     r.i = -1; r.next = 0; r.t = t.rollCall;
   }
+  /** Something left behind that a man on his round may notice. */
+  trace(kind: 'wire' | 'door', ref: number, pos: V3, name?: string): void { if (!this.evidence.some((e) => e.kind === kind && e.ref === ref)) this.evidence.push({ kind, ref, pos, known: false, name }); }
+  untrace(kind: Evidence['kind'], ref: number): void { const i = this.evidence.findIndex((e) => e.kind === kind && e.ref === ref); if (i >= 0) this.evidence.splice(i, 1); }
+  /** The man at the screens has seen him, and tells the net where. */
+  watch(g: Guard, at: V3, text: string): void { if (g.call || !g.active) return; g.scared = true; this.remember(g, at, 3); this.note(g, 'Saw him on a camera'); this.report(g, 'contact', text); }
+  /** Sends the nearest men who have nothing better to do. The first gets the work, a technician before others. */
+  errand(at: V3, n: number, why: string, says: string, by?: Guard, duty?: Duty): boolean {
+    const free = this.list.filter((o) => o !== by && o.active && !o.asleep && !o.aboard && !o.duty && o.spec.role !== 'post' && o.spec.role !== 'operator' && calm(o.state)).sort((x, y) => flat(x.pos, at) - flat(y.pos, at) - (duty ? (x.spec.role === 'technician' ? 200 : 0) - (y.spec.role === 'technician' ? 200 : 0) : 0)).slice(0, n);
+    const voice = by ?? this.operator(); if (!free.length) return false; if (voice) this.say(voice, says, false, 'radio');
+    free.forEach((o, i) => { set(o.known, at.x + i * 1.2, at.y, at.z + i * 0.9); if (!this.d.nav.snap(o.known, o.known, 3)) copy(o.known, at); o.knownT = this.clock; this.enter(o, 'Investigating', why); if (i === 0 && duty) o.duty = duty; });
+    if (free[0]!.spec.radio && free[0] !== voice) this.say(free[0]!, 'On my way.', false, 'radio'); return true;
+  }
   /** Where the others believe he should be. They do not know where he fell. */
   private post(g: Guard): V3 { return g.spec.route[g.step]!.p; }
   private sendPair(at: V3, why: string): void {
-    const l = this.list.filter((o) => o.active && !o.asleep && o.state !== 'Combat' && o.state !== 'Hunting').sort((x, y) => flat(x.pos, at) - flat(y.pos, at)).slice(0, 2);
+    const l = this.list.filter((o) => o.active && !o.asleep && o.state !== 'Combat' && o.state !== 'Hunting' && !o.aboard && o.spec.role !== 'post' && o.spec.role !== 'operator').sort((x, y) => flat(x.pos, at) - flat(y.pos, at)).slice(0, 2);
     l.forEach((o, i) => { o.scared = true; set(o.known, at.x + i * 1.4, at.y, at.z + i * 1.1); if (!this.d.nav.snap(o.known, o.known, 4)) copy(o.known, at); o.knownT = this.clock; if (i === 0) this.say(o, 'I will check on him.', false, 'radio'); if (o.state === 'Investigating') o.stop(); this.enter(o, 'Investigating', why); });
   }
 
+  /** When somebody last found the button dead. Nobody tries again for a while. */
+  private deadT = -1e9;
   private runForAlarm(g: Guard, dt: number): void {
     if (this.alarm.on || !this.alarm.spots.length) { g.runner = false; return; }
     let at = this.alarm.spots[0]!; for (const s of this.alarm.spots) if (flat(s, g.pos) < flat(at, g.pos)) at = s;
     g.wantRaise = false; g.wantCrouch = false;
-    if (flat(g.pos, at) < 1.3) { g.face = yawTo(g.pos, at); g.path.length = 0; g.pressT += dt; if (g.pressT > 1.1) { g.runner = false; g.pressT = 0; g.wantRaise = true; g.goal = null; this.note(g, 'Pressed the alarm'); this.sound(at); } return; }
+    if (flat(g.pos, at) < 1.3) { g.face = yawTo(g.pos, at); g.path.length = 0; g.pressT += dt; if (g.pressT > 1.1) { g.runner = false; g.pressT = 0; g.wantRaise = true; g.goal = null; if (this.power()) { this.note(g, 'Pressed the alarm'); this.sound(at); } else { this.note(g, 'The alarm has no power'); this.deadT = this.clock; this.say(g, 'The alarm is dead!', true); } } return; }
     g.pressT = 0; g.face = null; if (!this.go(g, at, tuning.guard.sprint)) { g.runner = false; this.note(g, 'No way to the alarm'); }
   }
   /** Everyone who hears it gets up. Nobody appears from nowhere. */
@@ -517,12 +545,12 @@ export class Guards {
       const c = g.path[0]!, d = flat(c, g.pos), last = g.path.length === 1 ? Math.min(1, 0.35 + d * 0.8) : 1; going = true; wx = ((c.x - g.pos.x) / d) * g.speed * last; wz = ((c.z - g.pos.z) / d) * g.speed * last;
     }
     for (const o of this.list) { // step around each other, both to their own right, so nobody waits forever
-      if (o === g || !o.alive || o.asleep) continue; const x = g.pos.x - o.pos.x, z = g.pos.z - o.pos.z, d2 = x * x + z * z; if (d2 > 0.9 || Math.abs(g.pos.y - o.pos.y) > 1.6) continue;
+      if (o === g || !o.alive || o.asleep || o.aboard) continue; const x = g.pos.x - o.pos.x, z = g.pos.z - o.pos.z, d2 = x * x + z * z; if (d2 > 0.9 || Math.abs(g.pos.y - o.pos.y) > 1.6) continue;
       const d = Math.sqrt(d2) || 0.01, k = (0.95 - d) * (going ? 2.6 : 1.2); wx += (x / d) * k + (going ? (-z / d) * k * 0.9 : 0); wz += (z / d) * k + (going ? (x / d) * k * 0.9 : 0);
     }
     g.vel.x = damp(g.vel.x, wx, 9, dt); g.vel.z = damp(g.vel.z, wz, 9, dt); const sp = Math.hypot(g.vel.x, g.vel.z);
     if (sp > 0.03) {
-      set(this.a, g.pos.x + g.vel.x * dt, g.pos.y, g.pos.z + g.vel.z * dt); this.d.nav.slide(g.pos, this.a, this.b); const moved = flat(this.b, g.pos);
+      set(this.a, g.pos.x + g.vel.x * dt, g.pos.y, g.pos.z + g.vel.z * dt); if (this.gate?.stops(g.pos, this.a)) { g.vel.x = g.vel.z = 0; g.blockedT = 0; return; } this.d.nav.slide(g.pos, this.a, this.b); const moved = flat(this.b, g.pos);
       if (going) { if (moved < g.speed * dt * 0.25) g.blockedT += dt; else g.blockedT = Math.max(0, g.blockedT - dt); }
       if (this.d.world.cast(this.b.x, this.b.y + 0.7, this.b.z, 0, -1, 0, 1.7, this.hit)) this.b.y = this.b.y + 0.7 - this.hit.dist;
       g.pos.x = this.b.x; g.pos.z = this.b.z; g.pos.y = damp(g.pos.y, this.b.y, 16, dt); this.stride(g, moved, sp);

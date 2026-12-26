@@ -11,14 +11,18 @@ export interface GuardSpec {
   id: string; name: string; weapon: WeaponId; route: Step[];
   /** 0 gives up easily when alone and hurt, 1 never does. */
   nerve: number; radio: boolean; helmet: boolean;
+  /** `operator` watches the camera screens, `technician` mends the power, `driver` comes with the truck, `post` never leaves his place for an errand. */
+  role?: 'operator' | 'technician' | 'driver' | 'post';
 }
+/** Work at the end of a walk. Whoever is given it stays until it is done. */
+export interface Duty { id: string; at: V3; t: number; done(): void }
 
 export const angle = (a: number): number => { let d = a % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d; };
 /** The yaw that looks from a to b. */
 export const yawTo = (a: V3, b: V3): number => Math.atan2(-(b.x - a.x), -(b.z - a.z));
 export const flat = (a: V3, b: V3): number => Math.hypot(a.x - b.x, a.z - b.z);
 
-export type Report = 'contact' | 'body' | 'shots' | 'missing' | 'clear';
+export type Report = 'contact' | 'body' | 'shots' | 'missing' | 'clear' | 'wire' | 'power';
 export interface Call { kind: Report; at: V3; t: number; text: string }
 
 /** One soldier: body, orders, and what he believes. Decisions are made in guards.ts. */
@@ -50,6 +54,8 @@ export class Guard {
   owes = 0;
   // Afterwards
   armed = true; tied = false; freeT = 0; asleep = false; dressT = 0; searched = false; hidden = false; carried = false; missed = false;
+  /** In the cab of the truck, which carries him. */
+  aboard = false; duty: Duty | null = null;
   readonly volumes: { v: HitVolume; at: V3; crouch: V3 }[] = [];
 
   constructor(readonly n: number, readonly spec: GuardSpec, private boxes: HitVolumes) {
@@ -78,7 +84,7 @@ export class Guard {
     this.detect = 0; this.sees = false; this.unseenT = 99; this.knownT = -1e9; this.heardN = 0; this.scared = false; this.trail = -1; this.mate = null;
     this.aim = this.burst = this.fireT = this.reload = this.suppressed = 0; this.mag = this.weapon.mag; this.cover = null; this.moveT = 0; this.runner = false; this.pressT = 0; this.call = null; this.owes = 0;
     this.lying = this.spec.route[0]!.do === 'sleep' && !!s.bed; this.riseT = this.lying ? 0 : 1; if (this.lying) { copy(this.pos, s.bed!); copy(this.prev, s.bed!); }
-    this.armed = true; this.tied = this.searched = this.hidden = this.carried = this.missed = false; this.freeT = this.dressT = 0; this.asleep = s.do === 'sleep';
+    this.armed = true; this.tied = this.searched = this.hidden = this.carried = this.missed = false; this.freeT = this.dressT = 0; this.aboard = false; this.duty = null; this.asleep = s.do === 'sleep';
     for (const { v } of this.volumes) v.enabled = v.zone !== 'helmet' || this.helmet;
     this.place();
   }

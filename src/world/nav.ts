@@ -11,7 +11,7 @@ export const initNav = (): Promise<void> => (ready ??= init());
 /** A walking man: 0.3 m wide each way, 1.8 m tall, takes 0.35 m steps. */
 const CELL = 0.15, HIGH = 0.1, MAGIC = 0x4e415632;
 /** What the baker needs from a level. */
-type Ground = Pick<LevelFile, 'nav' | 'guards'>;
+type Ground = Pick<LevelFile, 'nav' | 'guards' | 'navCell'>;
 type Region = NonNullable<LevelFile['nav']>;
 
 const near = { x: 0.6, y: 1.2, z: 0.6 };
@@ -34,10 +34,10 @@ export function fingerprint(g: BufferGeometry, f: Ground): number {
 }
 
 function bake(g: BufferGeometry, f: Ground): NavMesh {
-  const r = f.nav!, { pos, index } = gather(g, r); let lo = 1e9, hi = -1e9; for (let i = 1; i < pos.length; i += 3) { lo = Math.min(lo, pos[i]!); hi = Math.max(hi, pos[i]!); }
+  const cell = f.navCell ?? CELL, wide = cell > CELL, r = f.nav!, { pos, index } = gather(g, r); let lo = 1e9, hi = -1e9; for (let i = 1; i < pos.length; i += 3) { lo = Math.min(lo, pos[i]!); hi = Math.max(hi, pos[i]!); }
   const made = generateSoloNavMesh(pos, index, {
-    bounds: [[r[0], lo - 0.5, r[1]], [r[2], Math.min(hi, lo + 30) + 0.5, r[3]]], cs: CELL, ch: HIGH, walkableRadius: 2, walkableHeight: 18, walkableClimb: 4, walkableSlopeAngle: 42,
-    maxEdgeLen: 60, maxSimplificationError: 1.4, minRegionArea: 6, mergeRegionArea: 16, maxVertsPerPoly: 6, detailSampleDist: 12, detailSampleMaxError: 2,
+    bounds: [[r[0], lo - 0.5, r[1]], [r[2], Math.min(hi, lo + (wide ? 90 : 30)) + 0.5, r[3]]], cs: cell, ch: HIGH, walkableRadius: Math.round(0.3 / cell), walkableHeight: 18, walkableClimb: 4, walkableSlopeAngle: 42,
+    maxEdgeLen: 60, maxSimplificationError: 1.4, minRegionArea: 6, mergeRegionArea: 16, maxVertsPerPoly: 6, detailSampleDist: wide ? 30 : 12, detailSampleMaxError: wide ? 6 : 2,
   });
   if (!made.success) throw new Error(`No walkable ground: ${made.error}`);
   // Table tops, roofs and bunks are flat enough to stand on too. Keep only what a guard can walk to from his post.

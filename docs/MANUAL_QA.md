@@ -2,7 +2,25 @@
 
 Automated tests cannot judge these. Tick, date and note the machine.
 
-## Phase 2 gate: the five guards
+## Phase 3 gate: COLD OPEN
+
+Play **COLD OPEN** with headphones, in a dark room if you can. It should take 20 to 35 minutes the first time.
+
+- [ ] It is tense, although much of it is plain boxes. Where did you hold your breath? Where were you bored?
+- [ ] You found a way in without being told. Try the others too: stream, wire behind the generator, truck, cliff.
+- [ ] The first guard and the first camera taught you something before they could hurt you.
+- [ ] You always knew where you were and what was left to do.
+- [ ] It is dark but never too dark to play. You can tell where you are hidden and where you are not. **Judged only from pictures so far, on one screen.**
+- [ ] The 90 seconds of copying feel long.
+- [ ] Cutting the power helps you, and costs you something.
+- [ ] The children's map is charming, useful and slightly wrong. The terminal is worth the detour.
+- [ ] Binoculars are steady enough to use, and marking a man is easy.
+- [ ] The zipline is fast and glorious, and frightening.
+- [ ] The ending means something.
+- [ ] Doors, truck, aircraft, generator and terminal sound right. **Nobody has listened to these yet.**
+- [ ] Every time you are seen, you know why.
+
+## Phase 2: the five guards
 
 Play **The outpost** with sound on. This decides the project.
 

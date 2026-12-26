@@ -1,4 +1,4 @@
-// Repeatable screenshots: npm run shots [-- name name* ...]. Opens the dev build, poses the game, saves to shots/. Names that start with o_ are taken in the outpost. QUALITY=low takes them as a weak computer shows them.
+// Repeatable screenshots: npm run shots [-- name name* ...]. Opens the dev build, poses the game, saves to shots/. Names that start with o_ are taken in the outpost, those with m_ in the mission. QUALITY=low takes them as a weak computer shows them.
 import { mkdirSync } from 'node:fs';
 import { chromium } from '@playwright/test';
 import { createServer } from 'vite';
@@ -73,6 +73,25 @@ Object.assign(poses, {
   o_prints: [{ tp: [6, 0.02, 30, 0, 0] }, { on: 'forward' }, { step: 260 }, { cam: [[7.2, 1.7, 26.5], [6, 0, 22.5], 55] }],
   o_far: [{ cam: [[-44, 2.2, 60], [0, 1, 0], 24] }], o_above: [{ cam: [[30, 26, 44], [0, 0, -2], 50] }],
 });
+// ---- The mission. `play` runs a line of code against the running game ----
+Object.assign(poses, {
+  m_menu: null,
+  m_ridge: [{ step: 30 }], m_road: [{ start: 'road' }, { step: 30 }],
+  m_far: [{ cam: [[-158, 31.6, -117], [0, 4, -40], 50] }], m_above: [{ cam: [[-96, 46, 96], [6, 4, -50], 50] }], m_dome: [{ cam: [[2, 24.2, -128], [20, 26, -152], 60] }],
+  m_yard: [{ cam: [[-30, 1.65, 30], [10, 3, -40], 65] }], m_gate: [{ cam: [[6, 2.2, 74], [0, 1.6, 48], 55] }], m_hut: [{ cam: [[-34, 1.65, -25], [-39, 1.2, -31], 60] }], m_room: [{ cam: [[-37.3, 1.65, -31.2], [-46, 1, -37], 70] }],
+  m_corridor: [{ cam: [[30.6, 11.6, -94], [8, 11, -94], 65] }], m_server: [{ cam: [[29.6, 11.6, -95.6], [31, 11.1, -97], 60] }], m_console: [{ cam: [[20.6, 23.7, -141.4], [21.6, 23.1, -143.6], 60] }], m_office: [{ cam: [[25, 11.6, -92.2], [30, 10.9, -90], 65] }],
+  m_fuse: [{ cam: [[3.6, 11.5, -90.4], [6, 11.3, -91.6], 55] }], m_gen: [{ cam: [[-57, 1.6, 31.2], [-60.5, 0.8, 33], 65] }], m_cam: [{ cam: [[-76.5, 1.4, -51], [-72.75, 3.5, -47.1], 40] }], m_first: [{ cam: [[-110, 1.7, -63], [-100, 1, -57], 45] }], m_pool: [{ cam: [[34, 1.7, 30], [46, 1.4, 19], 60] }], m_mess: [{ cam: [[16, 1.7, -31], [27, 1, -37.6], 68] }], m_cairn: [{ cam: [[195, 3.4, 156], [200, 2.4, 150], 50] }],
+  m_kids: [{ tap: 'map' }, { step: 20 }], m_kids_near: [{ tp: [-60, 1, -56, 0, 0] }, { tap: 'map' }, { step: 2 }, { zoom: 3 }, { step: 20 }],
+  m_sat: [{ play: 's.mission.terminal = true' }, { step: 700 }, { tap: 'map' }, { play: 's.scout.map.x = 0; s.scout.map.z = -40' }, { step: 20 }], m_heat: [{ play: 's.mission.terminal = true' }, { step: 500 }, { tap: 'map' }, { play: 's.scout.map.x = 0; s.scout.map.z = -20; s.scout.map.span = 170; s.scout.map.heat = true' }, { step: 320 }],
+  m_glass: [{ play: 'c.look(s.player.yaw, -0.115)' }, { step: 40 }, { tap: 'glass' }, { step: 90 }], m_cut: [{ tp: [-73.5, 0.4, -48.6, 180 * D, -4 * D] }, { slot: 2 }, { step: 70 }, { play: 'const w = s.mission.doors.wireNear(s.player.pos, 3); if (w) s.mission.doors.cutWire(w, s.player.pos)' }, { step: 30 }, { cam: [[-72.2, 1.3, -50.2], [-75, 0.7, -48.6], 60] }],
+  m_truck: [{ play: 's.mission.clock = 10440' }, { until: ["s.mission.truck.state === 'waiting'", 2400] }, { cam: [[52, 9, 142], [64, 7, 152], 60] }], m_drive: [{ play: 's.mission.clock = 10440' }, { until: ["s.mission.truck.state === 'waiting'", 2400] }, { step: 3500 }, { cam: [[-6, 2, 70], [0, 1.4, 84], 60] }],
+  m_dark: [{ play: "s.uses?.length; s.mission.points.find((u) => u.id === 'generator').act()" }, { cam: [[-30, 1.65, 30], [10, 3, -40], 65] }], m_end: [{ play: "for (const o of s.mission.spec.objectives) s.mission.done.add(o.id); s.mission.radar = false; s.player.spawn({ x: 200, y: 1.7, z: 152 }, 0)" }, { until: ["c.state === 'COMPLETE'", 400] }, { play: 'for (let i = 0; i < 1500; i++) c.game.view.update(1, 1 / 60, 0, 0); c.game.view.render()' }],
+  // Close looks at what moves: a hut door shut and open, a wedge, a camera, the hole in the wire, the driver in his cab
+  m_shut: [{ cam: [[-36.4, 1.6, -26.6], [-39, 1.1, -31], 55] }], m_open: [{ play: 'for (const d of s.mission.doors.list) { d.open = true; d.locked = false; d.swing = d.prev = 1; }' }, { cam: [[-36.4, 1.6, -26.6], [-39, 1.1, -31], 55] }],
+  m_eye: [{ cam: [[-71.6, 3.3, -48.4], [-72.75, 3.55, -47.1], 30] }],
+  m_cab: [{ play: 's.mission.clock = 10440' }, { until: ["s.mission.truck.state === 'waiting'", 2400] }, { play: 'const t = s.mission.truck.pos; c.film([t.x + 6, t.y + 2.6, t.z - 7], [t.x, t.y + 1.4, t.z - 1], 45)' }, { step: 2 }],
+  m_pause: [{ step: 20 }, { play: 'c.game.pauseNow()' }],
+});
 const want = process.argv.slice(2).flatMap((n) => (n.endsWith('*') ? Object.keys(poses).filter((k) => k.startsWith(n.slice(0, -1))) : [n]));
 const names = want.length ? want : Object.keys(poses);
 mkdirSync('shots', { recursive: true });
@@ -88,21 +107,23 @@ await page.addInitScript(() => { const P = WebGL2RenderingContext.prototype; for
 const quality = process.env.QUALITY; if (quality) await page.addInitScript((q) => localStorage.setItem('cold-perimeter/settings', JSON.stringify({ v: 1, s: { quality: q } })), quality);
 const problems = [];
 page.on('console', (m) => { if (m.text().startsWith('slow gl')) console.log(m.text()); if (m.type() === 'error' || m.type() === 'warning') problems.push(m.text()); }); page.on('pageerror', (e) => problems.push(String(e.stack ?? e).slice(0, 500)));
-for (const place of ['outpost', 'yard']) {
-  const mine = names.filter((n) => n in poses && n.startsWith('o_') === (place === 'outpost')); if (!mine.length) continue;
+const placeOf = (n) => (n.startsWith('o_') ? 'outpost' : n.startsWith('m_') ? 'cold_open' : 'yard');
+for (const place of ['cold_open', 'outpost', 'yard']) {
+  const mine = names.filter((n) => n in poses && placeOf(n) === place); if (!mine.length) continue;
   const t0 = Date.now(); await page.goto(`${url}?mute&seed=1&place=${place}`); await page.waitForFunction(() => window.__COLD__?.state === 'MENU', null, { timeout: 60000, polling: 250 }).catch(async (e) => { console.log(problems.join('\n').slice(0, 1500), await page.evaluate(() => document.body.innerText)); throw e; });
   console.log(`${place}: menu after ${((Date.now() - t0) / 1000).toFixed(1)} s`);
-  const menu = place === 'yard' ? 'menu' : 'o_menu'; if (mine.includes(menu)) { await page.waitForTimeout(300); await page.screenshot({ path: `shots/${menu}.png` }); }
+  const menu = { yard: 'menu', outpost: 'o_menu', cold_open: 'm_menu' }[place]; if (mine.includes(menu)) { await page.waitForTimeout(300); await page.screenshot({ path: `shots/${menu}.png` }); }
   await page.evaluate(() => window.__COLD__.play());
   for (const n of mine) {
     if (!poses[n]) continue;
     const man = poses[n].some((s) => s.man), tall = man && !poses[n].some((s) => s.film); await page.setViewportSize(tall ? { width: 480, height: 640 } : { width: 1280, height: 720 });
-    const info = await page.evaluate((steps) => {
-      const c = window.__COLD__, view = c.game.view, hud = document.querySelector('.hud'); c.step(1); while (c.state === 'DEAD') c.step(20); c.film(); c.game.input.release(); c.game.level.sim.respawn(); c.step(steps.some((s) => s.man) ? 1 : 60); hud.style.visibility = steps.some((s) => s.man || s.cam) ? 'hidden' : '';
+    const info = await page.evaluate(async (steps) => {
+      const c = window.__COLD__, view = c.game.view, hud = document.querySelector('.hud'); if (c.state === 'COMPLETE' || c.state === 'PAUSED') await c.play(); c.step(1); while (c.state === 'DEAD') c.step(20); c.film(); c.game.input.release(); c.game.level.sim.respawn(c.game.level.sim.mission?.spec.starts[0]); c.game.ui.hud.alerts.clear(); c.step(steps.some((s) => s.man) ? 1 : 60); hud.style.visibility = steps.some((s) => s.man || s.cam) ? 'hidden' : '';
       for (const s of steps) {
         if (s.tp) c.teleport(...s.tp); if (s.slot) c.act(`slot${s.slot}`, true), c.step(1), c.act(`slot${s.slot}`, false);
         if (s.on) c.act(s.on, true); if (s.tap) { c.act(s.tap, true); c.step(1); c.act(s.tap, false); }
         if (s.zoom) for (let i = 0; i < s.zoom; i++) { c.game.input.cmd.zoom = 1; c.step(1); }
+        if (s.start) { const m = c.game.level.sim.mission; c.game.level.sim.respawn(m.spec.starts.find((x) => x.id === s.start)); } if (s.play) new Function('c', 's', s.play)(c, c.game.level.sim);
         if (s.step) c.step(s.step);
         if (s.until) { const ok = new Function('c', 's', `return ${s.until[0]}`), sim = c.game.level.sim; let n = 0; while (n < s.until[1] && !ok(c, sim)) { c.step(3); n += 3; } if (n >= s.until[1]) console.warn(`never happened: ${s.until[0]}`); }
         if (s.kill !== undefined) { const g = c.guard(s.kill); c.game.level.sim.guards.kill(g, { x: 0, y: 0, z: 1 }, 'bullet'); c.step(90); }

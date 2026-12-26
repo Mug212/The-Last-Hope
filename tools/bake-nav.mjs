@@ -9,7 +9,7 @@ await initPhysics(); await initNav();
 for (const name of readdirSync('missions')) {
   const path = `missions/${name}/level.json`; if (!existsSync(path)) continue;
   const file = JSON.parse(readFileSync(path, 'utf8')); if (!file.guards) continue;
-  let t = performance.now(), out; buildLevel({ ...file, guards: undefined }, 1, (g) => { console.log(`${name}: geometry in ${((performance.now() - t) / 1000).toFixed(1)} s`); t = performance.now(); out = bakeFile(g, file); console.log(`${name}: baked in ${((performance.now() - t) / 1000).toFixed(1)} s, ${(out.length / 1024).toFixed(0)} kB`); return null; });
+  let t = performance.now(), out; buildLevel({ ...file, guards: undefined, mission: undefined }, 1, (g) => { console.log(`${name}: geometry in ${((performance.now() - t) / 1000).toFixed(1)} s`); t = performance.now(); out = bakeFile(g, file); console.log(`${name}: baked in ${((performance.now() - t) / 1000).toFixed(1)} s, ${(out.length / 1024).toFixed(0)} kB`); return null; });
   writeFileSync(`missions/${name}/nav.bin`, out);
 }
 await server.close(); process.exit(0);

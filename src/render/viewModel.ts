@@ -1,11 +1,11 @@
-import { AdditiveBlending, DirectionalLight, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, PerspectiveCamera, PlaneGeometry, PointLight, Quaternion, Scene, Vector3, type Texture } from 'three';
+import { AdditiveBlending, Color, DirectionalLight, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, PerspectiveCamera, PlaneGeometry, PointLight, Quaternion, Scene, Vector3, type Material, type Texture } from 'three';
 import type { Sim } from '../sim/sim';
 import type { GunView } from '../sim/arms';
 import { clamp, damp, lerp, smooth } from '../sim/math';
 import type { SimEvents, WeaponId } from '../sim/world';
 import type { Assets } from './assets';
 import { buildGuns, type GunModel, type HandPose } from './guns';
-import { lay, SUN, SUN_COLOR, SUN_POWER } from './shading';
+import { lay, MOON, MOON_POWER, NIGHT_SKY, nightEyes, SUN, SUN_COLOR, SUN_POWER } from './shading';
 import { flashTexture } from './textures';
 
 /** Piecewise curve through [time, value] pairs, eased between them. */
@@ -42,7 +42,7 @@ class Arm {
     this.sleeve.quaternion.premultiply(this.q.setFromUnitVectors(new0.set(0, 1, 0).applyQuaternion(q), this.d)); this.sleeve.scale.set(1, l, 1);
   }
 }
-const new0 = new Vector3();
+const new0 = new Vector3(), LAMP = new Color(1, 0.74, 0.46);
 
 /** First-person weapon, drawn in its own pass so it never clips into walls. */
 export class ViewModel {
@@ -80,10 +80,14 @@ export class ViewModel {
   private onShot(e: SimEvents['shot']): void { this.flashT = e.suppressed ? 0.012 : 0.042; this.slideT = 0; this.flash.rotation.z = Math.random() * 6.28; this.flash.scale.setScalar(e.suppressed ? 0.25 : e.weapon === 'volk' ? 0.8 : 1.15); }
 
   /** The gun stands in the same light as the player: the sun's direction seen from the camera, and as much of the sky as the roof leaves. */
-  setLight(view: Quaternion, sun: number, sky: number, env: Texture | null, shadows: boolean): void {
+  /** At night the key light is the moon, and `lamps` is how much electric light falls on him, 0 to 1. */
+  night = false;
+  atNight(): void { this.night = true; const seen = new Set<Material>(); for (const r of [...Object.values(this.guns).map((g) => g.root), this.right.root, this.left.root]) r.traverse((o) => { if (o instanceof Mesh) for (const m of [o.material].flat() as Material[]) if (m instanceof MeshStandardMaterial && !seen.has(m)) { seen.add(m); nightEyes(m); } }); }
+  setLight(view: Quaternion, sun: number, sky: number, env: Texture | null, shadows: boolean, lamps = 0): void {
     this.lightQ.copy(view).invert(); this.scene.environment = env; this.scene.environmentRotation.setFromQuaternion(this.lightQ); this.scene.environmentIntensity = sky;
     this.key.target.position.set(0, -0.08, -0.4); this.key.position.copy(SUN).applyQuaternion(this.lightQ).multiplyScalar(2).add(this.key.target.position);
     this.key.intensity = SUN_POWER * sun; this.key.castShadow = shadows;
+    if (this.night) { this.key.color.copy(MOON).lerp(LAMP, clamp(lamps * 2, 0, 1)); this.key.intensity = MOON_POWER * 1.3 * sun + lamps * 1.6; this.scene.environmentIntensity = NIGHT_SKY * 1.6 * sky + lamps * 0.32; }
   }
   private lightQ = new Quaternion();
 

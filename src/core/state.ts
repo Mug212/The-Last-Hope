@@ -1,13 +1,14 @@
-export type GameState = 'BOOT' | 'MENU' | 'LOADING' | 'PLAYING' | 'PAUSED' | 'DEAD';
+export type GameState = 'BOOT' | 'MENU' | 'LOADING' | 'PLAYING' | 'PAUSED' | 'DEAD' | 'COMPLETE';
 
-/** BRIEFING, COMPLETE, DEBRIEF, MAP and OPTICS join this table with the phases that build them. */
+/** BRIEFING and DEBRIEF join this table with the phase that builds them. Map and binoculars are things in his hands while PLAYING, because neither stops the world. */
 const allowed: Record<GameState, readonly GameState[]> = {
   BOOT: ['MENU'],
   MENU: ['LOADING'],
   LOADING: ['PLAYING', 'PAUSED', 'MENU'],
-  PLAYING: ['PAUSED', 'DEAD'],
+  PLAYING: ['PAUSED', 'DEAD', 'COMPLETE'],
   PAUSED: ['PLAYING', 'MENU'],
   DEAD: ['PLAYING', 'PAUSED'],
+  COMPLETE: ['MENU', 'LOADING'],
 };
 
 export class StateMachine {

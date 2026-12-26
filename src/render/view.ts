@@ -1,5 +1,5 @@
 import {
-  BufferAttribute, BufferGeometry, CylinderGeometry, DirectionalLight, DoubleSide, Mesh, MeshStandardMaterial, PCFShadowMap, PerspectiveCamera, PlaneGeometry, Points,
+  BufferAttribute, BufferGeometry, type Color, CylinderGeometry, DirectionalLight, DoubleSide, Mesh, MeshStandardMaterial, PCFShadowMap, PerspectiveCamera, PlaneGeometry, Points,
   Quaternion, Scene, ShaderMaterial, SRGBColorSpace, CanvasTexture, ACESFilmicToneMapping, Vector3, WebGLRenderer, type Material,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -11,13 +11,17 @@ import { weapons } from '../sim/weapons';
 import { newHit } from '../sim/world';
 import type { BuiltLevel } from '../world/level';
 import type { Assets, Scan } from './assets';
+import { lit } from '../sim/lamps';
 import { furnish } from './dressing';
+import { Reach } from './reach';
 import { Effects } from './effects';
 import { Figure } from './figure';
 import { LampLights } from './lampLights';
+import { coverMap, Glows, LampMap, type Glow } from './lampMap';
 import { Landscape } from './landscape';
+import { Machines } from './machines';
 import { Prints } from './prints';
-import { dress, painted, scanned, setupShading, shared, SUN, SUN_COLOR, SUN_POWER } from './shading';
+import { dress, manyRoofs, MOON, MOON_POWER, NIGHT_SKY, painted, scanned, setupShading, shared, SUN, SUN_COLOR, SUN_POWER } from './shading';
 import { Soldiers } from './soldiers';
 import { box, rod, TargetsView } from './targetsView';
 import { fenceTexture, makeCanvas, signAtlas } from './textures';
@@ -49,7 +53,10 @@ export class View {
   private flags: { mesh: Mesh; base: Float32Array }[] = [];
   private board: { ctx: CanvasRenderingContext2D; tex: CanvasTexture; lines: string[] } | null = null;
   private lamps: LampLights; private prints: Prints;
-  private time = 0;
+  private night: boolean; private lampMap: LampMap | null = null; private glows: Glows | null = null; private machines: Machines | null = null; private fence: { geometry: BufferGeometry; material: Material } | null = null;
+  /** The valley's own lamps, lit one by one when the radar is dead and he is home. */
+  private homes: { g: Glow; t: number }[] = []; private endT = -1; private lampHere = 0; private shakeY = 0; private shakeP = 0;
+  private time = 0; private reach = new Reach();
   private hit = newHit();
   private eye = new Vector3(); private eye2 = new Vector3(); private tmp = new Vector3(); private back = new Vector3();
   private indoor = 0; private inSun = 1; private sunNow = 1; private skyNow = 1; private lookN = 0;
@@ -60,24 +67,32 @@ export class View {
     this.renderer.toneMapping = ACESFilmicToneMapping; this.renderer.toneMappingExposure = 1.25;
     this.renderer.shadowMap.enabled = true; this.renderer.shadowMap.type = PCFShadowMap;
     this.renderer.autoClear = false; this.renderer.info.autoReset = false;
-    setupShading(level.file.covers ?? [], settings.quality === 'low');
+    const covers = level.file.covers ?? []; this.night = !!level.file.day?.night; setupShading(covers, settings.quality === 'low', this.night); if (manyRoofs(covers.length)) coverMap(covers);
+    if (this.night) { this.sun.color.copy(MOON); this.sun.intensity = MOON_POWER; this.scene.environmentIntensity = NIGHT_SKY; this.renderer.toneMappingExposure = 1.7; (shared.hazeColor!.value as Color).setRGB(0.0075, 0.0105, 0.0185); (shared.hazeSun!.value as Color).setRGB(0.02, 0.026, 0.04); }
     this.sun.position.copy(SUN).multiplyScalar(120); this.sun.castShadow = true;
     const sc = this.sun.shadow.camera; sc.left = sc.bottom = -38; sc.right = sc.top = 38; sc.near = 1; sc.far = 210; this.sun.shadow.bias = -0.0004; this.sun.shadow.normalBias = 0.03;
     this.figure = new Figure(assets.yusuf, level.file, (m) => { m.material = dress(m.material as MeshStandardMaterial, { key: 'person' }); });
     this.scene.add(this.sun, this.sun.target, this.camera, this.figure.root, this.figure.ropes);
-    this.land = new Landscape(this.scene, level, assets); this.buildStatic(); this.buildProps(); furnish(this.scene, level.file.models ?? [], assets, (g) => this.land.cast(g), (q) => this.insideOf(q) > 0);
+    this.land = new Landscape(this.scene, level, assets, this.reach, settings.quality === 'low'); this.buildStatic(); this.buildProps(); furnish(this.scene, level.file.models ?? [], assets, (g) => this.land.cast(g), (q) => this.insideOf(q) > 0, this.reach, settings.quality === 'low');
     if (level.file.targets.length) this.buildBoard();
     this.snow = this.buildSnow();
     this.targets = new TargetsView(this.scene, level.sim.targets, assets);
     this.effects = new Effects(this.scene, level.sim.world, level.sim.bullets, this.targets);
-    this.lamps = new LampLights(this.scene, level.sim.lights.lamps, this.effects, (q) => this.insideOf(q) > 0, settings.quality === 'low' ? 1 : undefined); this.prints = new Prints(this.scene, level.sim.tracks, () => level.sim.player.yaw); this.soldiers = new Soldiers(this.scene, level.sim, assets, this.effects);
-    this.model = new ViewModel(level.sim, assets);
+    this.lamps = new LampLights(this.scene, level.sim.lights.lamps, this.effects, (q) => this.insideOf(q) > 0, settings.quality === 'low' ? 1 : undefined, this.night); this.prints = new Prints(this.scene, level.sim.tracks, () => level.sim.player.yaw); this.soldiers = new Soldiers(this.scene, level.sim, assets, this.effects);
+    this.model = new ViewModel(level.sim, assets); if (this.night) this.model.atNight();
+    const m = level.sim.mission; if (m) this.machines = new Machines(this.scene, level, m, assets, this.fence, this.reach);
+    if (this.night) {
+      this.effects.shade(0.16); this.lampMap = new LampMap(level.sim.lights, level.sim.world); const at = (x: number, z: number): void => this.lampMap!.stir(x, z);
+      level.sim.bus.on('door', (e) => at(e.pos.x, e.pos.z));
+      this.homes = this.valley(); const glows: Glow[] = level.sim.lights.lamps.map((l) => { const in_ = this.insideOf(l.pos) > 0, tall = l.range < 2; return { x: l.pos.x, y: l.pos.y, z: l.pos.z, size: l.fire ? 2.6 : tall ? 3 : in_ ? 0.9 : 2.1, colour: l.fire ? 0xff7a28 : tall ? 0xff2a18 : l.pos.y > 9 && l.pos.y < 14 ? 0xc4e4ff : 0xffb56a, on: () => (lit(l) ? (l.fire ? 0.5 + 0.12 * Math.sin(this.time * 9) : in_ ? 0.42 : 0.72) : 0) }; });
+      this.glows = new Glows(this.scene, [...glows, ...(this.machines?.glows ?? []), ...this.homes.map((h) => h.g)]);
+    }
     this.applySettings();
   }
 
   applySettings(): void {
     const q = this.settings.quality, size = q === 'low' ? 1024 : 2048;
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, q === 'low' ? 0.75 : q === 'medium' ? 1 : 1.5));
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, q === 'low' ? 0.7 : q === 'medium' ? 1 : 1.5));
     if (this.sun.shadow.mapSize.x !== size) { this.sun.shadow.mapSize.set(size, size); this.sun.shadow.map?.dispose(); this.sun.shadow.map = null; }
     this.land.setQuality(q); this.land.bake(this.renderer);
     this.model.bobScale = this.settings.bob; this.resize();
@@ -94,7 +109,7 @@ export class View {
     const S = this.assets.scans;
     for (const [s, g] of this.level.visual) {
       const c = cover[s]; let m: Material;
-      if (s === 'fence') m = dress(new MeshStandardMaterial({ map: fenceTexture(), transparent: true, depthWrite: false, side: DoubleSide, roughness: 0.5, metalness: 0.6 }), { key: 'fence' });
+      if (s === 'fence') { m = dress(new MeshStandardMaterial({ map: fenceTexture(), transparent: true, depthWrite: false, side: DoubleSide, roughness: 0.5, metalness: 0.6 }), { key: 'fence' }); this.fence = { geometry: g, material: m }; }
       else if (s === 'water') m = dress(new MeshStandardMaterial({ color: 0x1c2a30, roughness: 0.06, metalness: 0.1 }), { key: 'water', normal: 'normal = normalize(normal + (texture2D(tNoise, vW.xz / 2.7).rgb - .5) * .03);' });
       else if (s === 'glass') m = dress(new MeshStandardMaterial({ color: 0xaec4c8, transparent: true, opacity: 0.2, roughness: 0.03 }), { key: 'pane' });
       else m = scanned(S[c.scan], c.m, { tint: c.tint, metal: c.metal, rough: c.rough, cap: true, snow: S.snow });
@@ -147,10 +162,10 @@ export class View {
     const n = 1400, g = new BufferGeometry(), a = new Float32Array(n * 3); for (let i = 0; i < n * 3; i++) a[i] = Math.random();
     g.setAttribute('position', new BufferAttribute(a, 3));
     const p = new Points(g, new ShaderMaterial({
-      transparent: true, depthWrite: false, uniforms: { t: { value: 0 }, eye: { value: new Vector3() }, wind: { value: new Vector3() }, k: { value: 1 }, dim: { value: 1 } },
+      transparent: true, depthWrite: false, uniforms: { t: { value: 0 }, eye: { value: new Vector3() }, wind: { value: new Vector3() }, k: { value: 1 }, dim: { value: 1 }, lum: { value: this.night ? 0.12 : 1 } },
       vertexShader: `uniform float t, k; uniform vec3 eye, wind; varying float a; void main(){ vec3 b = vec3(34., 18., 34.); vec3 p = position * b + (wind + vec3(0., -1.15, 0.)) * t + vec3(sin(t * .9 + position.x * 40.), 0., cos(t * .7 + position.y * 40.)) * .25;
         p = mod(p - eye + b * .5, b) + eye - b * .5; vec4 mv = modelViewMatrix * vec4(p, 1.); gl_Position = projectionMatrix * mv; gl_PointSize = clamp(k * .02 / -mv.z, 1., 5.); a = smoothstep(17., 9., length(p - eye)) * smoothstep(.4, 1.6, -mv.z); }`,
-      fragmentShader: 'uniform float dim; varying float a; void main(){ float d = length(gl_PointCoord - .5); gl_FragColor = vec4(1., 1., 1., a * dim * .7 * smoothstep(.5, .15, d)); }',
+      fragmentShader: 'uniform float dim, lum; varying float a; void main(){ float d = length(gl_PointCoord - .5); gl_FragColor = vec4(vec3(lum), a * dim * .7 * smoothstep(.5, .15, d)); }',
     }));
     p.frustumCulled = false; this.scene.add(p); return p;
   }
@@ -190,9 +205,9 @@ export class View {
     this.time += dt;
     const sim = this.level.sim, p = sim.player, arms = sim.arms, v = arms.view, o = arms.prev, cam = this.camera;
     const ads = smooth(lerp(o.ads, v.ads, alpha)), scope = arms.current.def.sight === 'scope';
-    const base = this.baseFov();
+    const base = this.baseFov(), glass = p.glass && !p.dead;
     const inScope = scope && lerp(o.ads, v.ads, alpha) > 0.965;
-    const zoomFov = inScope ? (2 * Math.atan(Math.tan(25 * DEG) / arms.zoom)) / DEG : (2 * Math.atan(Math.tan((base * DEG) / 2) / lerp(1, scope ? 1.5 : arms.current.def.adsZoom, ads))) / DEG;
+    const zoomFov = glass ? (2 * Math.atan(Math.tan(25 * DEG) / sim.scout.zoom)) / DEG : inScope ? (2 * Math.atan(Math.tan(25 * DEG) / arms.zoom)) / DEG : (2 * Math.atan(Math.tan((base * DEG) / 2) / lerp(1, scope ? 1.5 : arms.current.def.adsZoom, ads))) / DEG;
     this.fov = zoomFov; cam.fov = zoomFov;
 
     const off = lerp(p.prevLean, p.lean, alpha), dip = lerp(p.prevDip, p.dip, alpha), yaw = p.yaw + lookYaw, pitch = p.pitch + lookPitch;
@@ -205,6 +220,7 @@ export class View {
     );
     let ry = yaw + lerp(o.camYaw, v.camYaw, alpha), rx = pitch + lerp(o.camPitch, v.camPitch, alpha);
     if (inScope) { ry += lerp(o.yaw, v.yaw, alpha) + lerp(o.kickYaw, v.kickYaw, alpha) * 0.12; rx += lerp(o.pitch, v.pitch, alpha) + lerp(o.kickPitch, v.kickPitch, alpha) * 0.12; }
+    this.shakeY = glass ? damp(this.shakeY, sim.scout.shakeYaw, 30, dt) : 0; this.shakeP = glass ? damp(this.shakeP, sim.scout.shakePitch, 30, dt) : 0; ry += this.shakeY; rx += this.shakeP;
     cam.rotation.set(rx, ry, -off * 13 * DEG * 0.7 + Math.sin(this.bobPhase) * 0.0035 * this.bobNow + lerp(o.kickRoll, v.kickRoll, alpha) * 0.12, 'YXZ');
     cam.position.copy(this.eye);
 
@@ -222,25 +238,27 @@ export class View {
     if (this.film) { cam.position.set(this.film.p[0]!, this.film.p[1]!, this.film.p[2]!); cam.lookAt(this.film.look[0]!, this.film.look[1]!, this.film.look[2]!); cam.fov = this.fov = this.film.fov; }
     cam.updateProjectionMatrix(); cam.updateMatrixWorld();
 
-    this.effects.camera.copy(cam.position); this.figure.update(p, alpha, dt); this.soldiers.update(alpha, dt); this.lamps.update(cam.position, this.time, dt); this.prints.update();
+    this.effects.camera.copy(cam.position); this.figure.update(p, alpha, dt); const zoom = Math.max(1, Math.tan((this.baseFov() * DEG) / 2) / Math.tan((cam.fov * DEG) / 2)); this.soldiers.update(alpha, dt, zoom); this.reach.update(cam.position, zoom); this.lamps.update(cam.position, this.time, dt); this.prints.update(); this.machines?.update(alpha, dt, cam.position); this.lampMap?.update();
+    if (this.endT >= 0) { this.endT += dt; if (this.film) this.film.p = [this.home.p[0]!, this.home.p[1]! - 9 * Math.pow(1 - Math.min(1, this.endT / 16), 2), this.home.p[2]!]; } for (const h of this.homes) h.g.on = this.endT > h.t ? this.lampLit : this.lampOut;
     this.targets.update(alpha);
     this.effects.update(dt, this.renderer.domElement.height, this.fov * DEG);
-    this.model.hidden = this.menuCam || !!this.film || p.dead;
+    this.model.hidden = this.menuCam || !!this.film || p.dead || glass || p.reading;
     // How much sky and sun reach him: roofs from the level file, the sun by looking towards it
     let sky = 1; for (const c of this.level.file.covers ?? []) if (this.eye.x > c.min[0] && this.eye.x < c.max[0] && this.eye.y > c.min[1] && this.eye.y < c.max[1] && this.eye.z > c.min[2] && this.eye.z < c.max[2]) sky = Math.min(sky, c.sky);
     if (++this.lookN % 5 === 1) this.inSun = sim.world.cast(this.eye.x + SUN.x * 0.4, this.eye.y + SUN.y * 0.4, this.eye.z + SUN.z * 0.4, SUN.x, SUN.y, SUN.z, 160, this.hit) ? 0 : 1;
+    if (this.night && this.lookN % 10 === 1) this.lampHere = clamp(sim.lights.at(this.eye) - 0.1, 0, 1); this.lampNow = damp(this.lampNow, this.lampHere, 5, dt);
     this.sunNow = damp(this.sunNow, this.inSun, 7, dt); this.skyNow = damp(this.skyNow, sky, 5, dt); this.indoor = this.menuCam ? 0 : clamp((0.6 - this.skyNow) / 0.4, 0, 1);
-    this.model.setLight(cam.quaternion, this.sunNow, 0.15 + 0.85 * this.skyNow, this.scene.environment, this.settings.quality !== 'low');
+    this.model.setLight(cam.quaternion, this.sunNow, 0.15 + 0.85 * this.skyNow, this.scene.environment, this.settings.quality !== 'low', this.lampNow);
     this.model.update(alpha, dt, this.fov, cam.aspect);
 
     // Shadow box follows the camera in texel steps, so edges do not crawl
     const menu = this.level.file.menu, far = this.film ?? (this.menuCam ? menu ?? { look: [-2, 0, -4] } : null), focus = far ? this.tmp.set(far.look[0]!, far.look[1]!, far.look[2]!) : this.tmp.copy(cam.position), texel = 76 / this.sun.shadow.mapSize.x * 8;
     focus.set(Math.round(focus.x / texel) * texel, Math.round(focus.y / texel) * texel, Math.round(focus.z / texel) * texel);
     this.sun.target.position.copy(focus); this.sun.position.copy(focus).addScaledVector(SUN, 120); this.sun.target.updateMatrixWorld(); (shared.nearC!.value as Vector3).copy(focus);
-    this.land.update(cam, this.baseFov(), dt, this.film ? this.insideOf(cam.position) : this.indoor);
+    this.land.update(cam, this.baseFov(), dt, this.film ? this.insideOf(cam.position) : this.indoor); this.glows?.update(this.renderer.domElement.height / (2 * Math.tan(this.fov * DEG / 2)));
 
     const wind = sim.bullets.wind, su = (this.snow.material as ShaderMaterial).uniforms;
-    su.t!.value = this.time; (su.eye!.value as Vector3).copy(cam.position); (su.wind!.value as Vector3).set(wind.x, wind.y, wind.z); su.k!.value = this.renderer.domElement.height / (2 * Math.tan(this.fov * DEG / 2)); su.dim!.value = inScope ? 0.35 : 1 - this.indoor;
+    su.t!.value = this.time; (su.eye!.value as Vector3).copy(cam.position); (su.wind!.value as Vector3).set(wind.x, wind.y, wind.z); su.k!.value = this.renderer.domElement.height / (2 * Math.tan(this.fov * DEG / 2)); su.dim!.value = inScope || glass ? 0.35 : 1 - this.indoor;
     const wy = Math.atan2(-wind.z, wind.x), ws = Math.hypot(wind.x, wind.z);
     for (const { mesh, base: b } of this.flags) {
       mesh.rotation.y = wy + Math.sin(this.time * 0.7 + mesh.position.z) * 0.16;
@@ -250,7 +268,29 @@ export class View {
     }
   }
   private bobPhase = 0;
-  private bobNow = 0;
+  private bobNow = 0; private lampNow = 0;
+  private lampLit = (): number => 0.75; private lampOut = (): number => 0;
+
+  /** Where the villages are: the lowest open ground away from the base, seen from the cairn. */
+  private home = { p: [0, 0, 0], look: [0, 0, -1] };
+  private valley(): { g: Glow; t: number }[] {
+    const m = this.level.sim.mission, land = this.level.terrain; if (!m || !land) return []; const e = m.spec.exit.at, eye = land.height(e.x, e.z) + 30, [x0, z0, x1, z1] = this.level.file.terrain!.area; let best = 0, low = 1e9;
+    for (let i = 0; i < 72; i++) { const a = (i / 72) * Math.PI * 2, dx = Math.sin(a), dz = Math.cos(a); let s = 0, n = 0, top = -9; for (let d = 30; d < 330; d += 15) { const x = e.x + dx * d, z = e.z + dz * d; if (x < x0 || x > x1 || z < z0 || z > z1) break; const h = land.height(x, z); s += h; n++; top = Math.max(top, (h - eye) / d); } const v = s / n + Math.max(0, top) * 260 + (n < 14 ? 40 : 0) + ((dx * -e.x + dz * -e.z) / Math.hypot(e.x, e.z) > 0.6 ? 400 : 0); if (v < low) { low = v; best = a; } }
+    // Over the trees, and down between them to where a window can be seen
+    const open = (x: number, y: number, z: number): boolean => { const L = Math.hypot(x - e.x, z - e.z), ux = (x - e.x) / L, uz = (z - e.z) / L; return !this.level.trees.some((t) => { const s = (t.x - e.x) * ux + (t.z - e.z) * uz; return s > 0 && s < L + 2 && Math.abs((t.x - e.x) * uz - (t.z - e.z) * ux) < 2.6 && t.y + (t.kind > 2 ? 16 : 11) * t.scale > eye + ((y - eye) * s) / L; }); };
+    let seed = 91; const r = (): number => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }; const out: { g: Glow; t: number }[] = [], c = [0xffb765, 0xffc987, 0xff9f4a];
+    for (let i = 0; i < 4000 && out.length < 34; i++) {
+      const a = best + (r() - 0.5) * 0.85, d = 110 + r() * 320, x = e.x + Math.sin(a) * d, z = e.z + Math.cos(a) * d; if (x < x0 || x > x1 || z < z0 || z > z1) continue; const y = land.height(x, z) + 1.9; let clear = true; for (let k = 0.1; k < 0.97; k += 0.05) if (land.height(e.x + (x - e.x) * k, e.z + (z - e.z) * k) > eye + (y - eye) * k - 0.4) { clear = false; break; }
+      if (clear && open(x, y, z)) out.push({ g: { x, y, z, size: 3.4 + r() * 2.2 + d / 80, colour: c[i % 3]!, on: this.lampOut }, t: 2.5 + out.length * 0.55 + r() * 0.8 });
+    }
+    // The words stand on the left, so the lamps belong right of the middle
+    let sx = 0, sz = 0; for (const h of out) { sx += h.g.x - e.x; sz += h.g.z - e.z; } const to = (out.length ? Math.atan2(sx, sz) : best) + 0.3;
+    this.home = { p: [e.x, eye, e.z], look: [e.x + Math.sin(to) * 160, eye - 30, e.z + Math.cos(to) * 160] }; return out;
+  }
+  /** The end of a mission: the eye goes up from the cairn, over the wood, and looks home. */
+  ending(): void { this.endT = 0; this.film = { ...this.home, fov: 50 }; }
+  /** Before every start: nothing left over from the last one. */
+  begin(): void { this.endT = -1; this.film = null; }
 
   render(): void {
     const r = this.renderer; r.info.reset(); r.clear();

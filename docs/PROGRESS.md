@@ -1,13 +1,13 @@
 # Progress
 
-**Now:** Phase 2 is built and waiting at its gate. The owner plays the outpost and tries to beat the five guards. What to judge: `docs/MANUAL_QA.md`.
+**Now:** Phase 3 is built and waiting at its gate. The owner plays COLD OPEN and says whether it is tense without finished art. What to judge: `docs/MANUAL_QA.md`.
 
 ## Phases
 
 - [x] **0. Setup:** spec, CLAUDE.md, plan, shopping list
 - [x] **1. Move and shoot.** Gate passed: the owner asked for Phase 2 on 2026-12-25
-- [ ] **2. One honest guard, then five.** Built, gate not passed yet. *Gate:* section 14 AI tests pass. **Stop, owner plays.**
-- [ ] **3. Grey-box COLD OPEN.** *Gate:* finishable by all four entries and tense without art. **Stop, owner plays.**
+- [x] **2. One honest guard, then five.** Gate passed: the owner asked for Phase 3 on 2026-12-26
+- [ ] **3. Grey-box COLD OPEN.** Built, gate not passed yet. A test player finishes it by all four entries; whether it is tense only a person can say. *Gate:* finishable by all four entries and tense without art. **Stop, owner plays.**
 - [ ] **4. Make it real.** *Gate:* ten store-page screenshots, stable budgets.
 - [ ] **5. Finish (release 0.1).** *Gate:* a newcomer can start, play and finish Mission 1 and say who Yusuf is and why he went.
 - [ ] **6. Campaign.** Missions 2 to 5, one at a time.
@@ -35,6 +35,19 @@
 - Bodies can be searched, dragged and hidden. A knife from behind. Harming a man who has given up ends the attempt
 - Subtitles with direction, suspicion arcs, hit direction, all optional. `F3` in development shows what every guard sees and thinks
 
+**COLD OPEN (Phase 3)**
+
+- The whole base from the brief: stream and culvert, two huts, mess, generator, motor pool, gate, two towers, comms block, mast, radar dome, cliff. 22 men, 7 cameras
+- Four ways in, chosen between two starts (ridge 02:40, road 02:53): under the wire by the stream, through the wire behind the generator, under the tarpaulin of the 02:55 truck, down the cliff on a rope
+- Copy the strike list (90 s in which he reads the names, while a console lights up in the security room), disable the radar, reach the cairn. Any order
+- Doors that open, creak, lock, are picked or bridged at the panel, and can be wedged. Guards notice a door that should be shut and wire that is cut
+- Power: the generator or a fuse. Lamps, cameras and the server go with it, and someone comes to look. A copy that loses power waits
+- Cameras sweep, can be seen first, reported to the security room, shot, or left without power
+- Binoculars 2 to 20 times. Holding them on a man, a camera or the truck marks it on the map
+- The map: a drawing by the village children until he takes a field terminal, then a view from above made from the real level, with a new picture every 5 s, heat, objectives, marks and pins. The game does not stop meanwhile
+- Night: a half moon, lamps whose light is traced with the same rule the guards' eyes use, so what looks dark is dark for them too
+- The ending: the radar dies, the engines turn away, lamps come on in the valley
+
 **The look (brought forward from Phase 4 at the owner's request)**
 
 - Scanned firs, rocks, snow, wood, concrete, metal and cloth; mountains; a photographed sky with a low sun
@@ -43,6 +56,9 @@
 
 **Simplified for now**
 
+- COLD OPEN is a grey box that borrows the outpost's models. The comms block, dome, mast and server racks are plain boxes and concrete
+- Dying or leaving starts COLD OPEN again from the chosen way in. There are no saves yet
+- No sound of Phase 3 has been heard by a person: doors, truck, aircraft, generator, terminal
 - All sound is synthesised, and no person has listened to the guards' voices yet. They are wordless, with subtitles
 - Dying in the outpost or the yard starts the place again. The Kalimah scene belongs to missions and is not in the game yet
 
@@ -50,31 +66,34 @@
 
 | | Low, Intel UHD | Medium, GTX 1650 |
 |---|---|---|
-| Outpost, worst view | 32 ms (31 FPS) | 12 ms (87 FPS) |
-| Five men firing | 25 ms | 10 ms |
-| Range, firing | not measured | 12 ms |
-| Start to menu | 10 to 26 s | 11 to 16 s |
-| Five guards fighting, CPU per tick | 0.2 ms, 99% under 2 ms | 0.2 ms, 99% under 1.5 ms |
+| COLD OPEN, worst view (the ridge) | 37 ms (27 FPS) | 16 ms (61 FPS) |
+| COLD OPEN, other views | 26 to 33 ms | 10 to 12 ms |
+| COLD OPEN, draws and triangles, worst | 226 and 596k | 441 and 939k |
+| COLD OPEN, CPU per tick, 8 men fighting | 0.9 ms, 99% under 2.2 ms | not measured |
+| Outpost, worst view (Phase 2) | 32 ms (31 FPS) | 12 ms (87 FPS) |
+| Start to menu | 12 to 16 s | 11 to 16 s |
 
-- Memory is flat over 8.5 simulated minutes. No frame over 34 ms in 1,800 frames of fighting on Medium.
-- Low draws up to about 950k triangles where its budget says 400k, and still holds its frame rate.
-- Times above 30 FPS need a quiet machine: with other heavy programs open they doubled.
-- Browser tests run one at a time. Each copy of the game takes about 1.5 GB, and two at once on the 8 GB machine made four starts miss the 40-second limit; the same four passed alone. Not checked: whether the outpost models made starting slower.
-- One Medium view, at the corner of the watch room, draws 1,249k triangles where the budget says 1,200k.
-- The build is 38 MB of the allowed 40, before the web server compresses it.
-- **Open question:** on the Intel chip the start hung or crashed four times while another project's browser used the same chip and memory was nearly full. It never happened alone. Check on a free machine: `docs/MANUAL_QA.md`.
+- After these numbers Low was given a slightly smaller picture (0.7 instead of 0.75). Not measured again.
+- **Low misses its 30 FPS on the start ridge**, between many firs, and its 400k triangles in the yard and in a fight.
+- Medium is inside its budget of 500 draws and 1.2M triangles everywhere that was measured.
+- Memory is flat over 8.8 simulated minutes in COLD OPEN.
+- With other heavy programs open the start took 40 to 60 s, and frame times doubled.
+- The start on the Intel chip did not finish within 90 s once in five tries. Four starts after it were normal. The same was seen in Phase 2 when memory was nearly full. Cause unknown: check it on a free machine, `docs/MANUAL_QA.md`.
+- **The build is 39.8 MB of the allowed 40**, before the web server compresses it. Phase 4 must shrink something before it adds anything.
+- Browser tests run one at a time. Each copy of the game takes about 1.5 GB.
 
 ## Deferred, and not in the UI
 
 | What | When |
 |---|---|
-| Binoculars, wire cutters, locks, panels, vest | Phase 3 |
-| Guards: grenades, roles by weapon, medics, dogs, cameras, searchlights, shift changes, cutting the alarm's power | Phase 3 onwards |
-| Evidence: blood, open gates, cut wire | Phase 3, with the things that cause it |
+| Three villagers in the cells under the comms block (optional objective) | Phase 5 |
+| Prologue, hideout, briefing, loadout, replay in the debrief | Phase 5 |
+| Kalimah scene, saves in the field | Phase 5 |
+| Binoculars: range, night mode, directional microphone | Phase 5 |
+| Guards: grenades, roles by weapon, medics, dogs, searchlights, shift changes | Phase 4 onwards |
 | Guard voices in an invented language | Phase 4 |
-| Brandt .45, Kestrel K5, Halberd C4, Mora 12, Tur-7, grenades, mines, charges | Phase 3 onwards |
-| Map computer, night vision, saves, briefing and debrief | Phase 3 |
-| Several shadow cascades, automatic quality | Phase 4 |
+| Brandt .45, Kestrel K5, Halberd C4, Mora 12, Tur-7, grenades, mines, charges, vest | Phase 4 onwards |
+| Night vision, several shadow cascades, automatic quality | Phase 4 |
 | Gamepad, rebinding the zoom wheel, 45-minute memory run | Phase 5 |
 
 ## Decisions log
@@ -106,3 +125,10 @@
 | 2026-12-26 | Browser tests and pictures run on the separate graphics card when there is one | Four times faster, and closer to what players use |
 | 2026-12-26 | Detailed models only look. The simple solids in the level file still stop bullets and people | Fast, testable without graphics, and both come from the same measurements |
 | 2026-12-26 | Low has shorter shaders, no edge smoothing and one lamp light | The ground alone took half of each frame on an Intel UHD |
+| 2026-12-26 | Two starts instead of one: ridge and road | The truck passes the road, the other three ways begin on the ridge |
+| 2026-12-26 | The moon stands where the photographed sun stood | Shadows baked into the mountains stay right |
+| 2026-12-26 | Lamps are not lights of the graphics engine but a traced map of the ground | 32 lamps for the price of one picture, and the same rule as the guards' eyes |
+| 2026-12-26 | Colours fade where no lamp reaches | So eyes work, and it shows at a glance where he is hidden |
+| 2026-12-26 | Packed snow on paths and in ruts keeps no footprints | Otherwise the guards' own rounds would hide or betray everything |
+| 2026-12-26 | Far things use simpler shapes, small ones are left out, and binoculars bring both back | The ridge drew 1,759k triangles, now 905k. Uses `meshoptimizer` (MIT), a new dependency |
+| 2026-12-26 | At the end the view rises over the wood | From the cairn itself trees hid the valley and its lamps |

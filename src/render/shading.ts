@@ -1,4 +1,4 @@
-import { Color, DataTexture, LinearFilter, LinearMipmapLinearFilter, Matrix4, MeshStandardMaterial, RepeatWrapping, RGBAFormat, ShaderChunk, Vector2, Vector3, type IUniform, type Material, type Texture, type WebGLProgramParametersWithUniforms } from 'three';
+import { Color, DataTexture, LinearFilter, LinearMipmapLinearFilter, Matrix4, MeshStandardMaterial, RepeatWrapping, RGBAFormat, ShaderChunk, Vector2, Vector3, Vector4, type IUniform, type Material, type Texture, type WebGLProgramParametersWithUniforms } from 'three';
 import type { Maps } from './assets';
 import { SUN_DIR } from '../world/sun';
 
@@ -7,6 +7,10 @@ export const SUN = new Vector3(SUN_DIR.x, SUN_DIR.y, SUN_DIR.z);
 export const SUN_COLOR = new Color(1, 0.83, 0.64);
 export const SUN_POWER = 5.2;
 export const SKY_GAIN = 1.0;
+/** The half moon stands where the sun stood in the photograph, so baked shadows still hold. */
+export const MOON = new Color(0.60, 0.74, 1);
+export const MOON_POWER = 0.34;
+export const NIGHT_SKY = 0.055;
 
 /** Tiling smooth noise in four channels, each a different size of blotch. */
 function noiseTexture(): DataTexture {
@@ -32,19 +36,40 @@ export const shared: Record<string, IUniform> = {
   tFar: { value: null }, mFar: { value: new Matrix4() }, farTexel: { value: new Vector2(1 / 2048, 1 / 1024) }, tNoise: { value: null },
   coverMin: { value: Array.from({ length: COVERS }, () => new Vector3(1e6, 0, 0)) }, coverMax: { value: Array.from({ length: COVERS }, () => new Vector3(1e6, 0, 0)) }, coverSky: { value: new Array(COVERS).fill(1) as number[] }, coverEdge: { value: new Array(COVERS).fill(8) as number[] },
   nearC: { value: new Vector3() }, eye: { value: new Vector3() }, treeD: { value: 40 }, sunDir: { value: SUN }, hazeColor: { value: new Color(0.30, 0.315, 0.36) }, hazeSun: { value: new Color(0.95, 0.66, 0.42) }, hazeK: { value: 0.00030 },
+  /** 1 at night. The lamps' light, the roofs as a picture, and the lamps of the truck. */
+  night: { value: 0 }, tLamps: { value: null }, lampBox: { value: new Vector4() }, lampOn: { value: 0 }, lampWarm: { value: new Color(1, 0.66, 0.34).multiplyScalar(2.3) }, lampCool: { value: new Color(0.80, 0.92, 1).multiplyScalar(1.9) }, tCover: { value: null }, coverBox: { value: new Vector4() }, beamP: { value: new Vector3() }, beamD: { value: new Vector3(0, 0, -1) }, beamK: { value: 0 },
 };
 /** Weak graphics chips get shorter shaders. Set once, before anything is compiled. */
-let lean = false;
-export function setupShading(covers: { min: number[]; max: number[]; sky: number }[], low = false): void {
-  lean = low;
+let lean = false, mapped = false, dark = false;
+/** Roofs past this many come as a picture from `coverMap`. */
+export const manyRoofs = (n: number): boolean => n > COVERS;
+export function setupShading(covers: { min: number[]; max: number[]; sky: number }[], low = false, night = false): void {
+  lean = low; mapped = manyRoofs(covers.length); dark = night; shared.night!.value = night ? 1 : 0;
   shared.tNoise!.value ??= noiseTexture();
   covers.slice(0, COVERS).forEach((c, i) => { (shared.coverMin!.value as Vector3[])[i]!.fromArray(c.min); (shared.coverMax!.value as Vector3[])[i]!.fromArray(c.max); (shared.coverSky!.value as number[])[i] = c.sky; (shared.coverEdge!.value as number[])[i] = c.sky < 0.3 ? 8 : 1.8; /* sharp inside walls, soft under an open roof */ });
 }
 
-export const common = (): string => (lean ? '\n#define LEAN\n' : '') + COMMON;
+/** In moonlight an eye sees shapes and hardly any colour. Lamplight brings it back. */
+const EYES = `float byLamp = 0.;
+  vec3 moonEyes(vec3 c){
+    #ifdef NIGHT
+      float y = dot(c, vec3(.22, .70, .08)); return mix(vec3(y) * vec3(1.02, 1.14, 1.42), c, .22 + .78 * max(byLamp, smoothstep(.012, .11, y)));
+    #else
+      return c;
+    #endif
+  }`;
+/** The same for a material that takes no other part in the valley's light, like the gun in his hands. */
+export function nightEyes(m: Material): void {
+  const before = m.onBeforeCompile.bind(m), key = m.customProgramCacheKey();
+  m.onBeforeCompile = (s: WebGLProgramParametersWithUniforms, r) => { before(s, r); s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n#define NIGHT\n${EYES}`).replace('#include <opaque_fragment>', 'outgoingLight = moonEyes(outgoingLight);\n#include <opaque_fragment>'); };
+  m.customProgramCacheKey = () => `eyes-${key}`; m.needsUpdate = true;
+}
+
+export const common = (): string => (lean ? '\n#define LEAN\n' : '') + (mapped ? '\n#define ROOFMAP\n' : '') + (dark ? '\n#define NIGHT\n' : '') + COMMON;
 const COMMON = /* glsl */`
   uniform highp sampler2D tFar; uniform sampler2D tNoise; uniform mat4 mFar; uniform vec2 farTexel; uniform vec3 coverMin[${COVERS}], coverMax[${COVERS}]; uniform float coverSky[${COVERS}], coverEdge[${COVERS}];
   uniform vec3 nearC, sunDir, hazeColor, hazeSun; uniform float hazeK;
+  ${EYES}
   float grain(vec2 p){ return fract(52.9829189 * fract(dot(p, vec2(.06711056, .00583715)))); }
   /** Sun reaching a point past every tree and building in the valley. Softer with distance from the caster is not needed: the sun is low and hazy. */
   float farSun(vec3 p, float bias){
@@ -59,7 +84,25 @@ const COMMON = /* glsl */`
     s += step(q.z - bias, texture2D(tFar, q.xy + r * vec2(1.25, -.5) * farTexel).r); s += step(q.z - bias, texture2D(tFar, q.xy + r * vec2(.95, 1.05) * farTexel).r);
     return mix(1., s / 6., w);
   }
+  #ifdef ROOFMAP
+  uniform sampler2D tCover; uniform vec4 coverBox;
+  float skyShare(vec3 p){ vec2 u = (p.xz - coverBox.xy) * coverBox.zw; if (u.x < 0. || u.y < 0. || u.x > 1. || u.y > 1.) return 1.; vec4 t = texture2D(tCover, u) * 255.; return p.y > t.g * .25 - 8. && p.y < t.b * .25 - 8. ? t.r / 255. : 1.; }
+  #else
   float skyShare(vec3 p){ float v = 1.; for (int i = 0; i < ${COVERS}; i++) { vec3 a = clamp((p - coverMin[i] + .12) * coverEdge[i], 0., 1.) * clamp((coverMax[i] + .12 - p) * coverEdge[i], 0., 1.); v *= mix(1., coverSky[i], a.x * a.z * step(coverMin[i].y, p.y) * step(p.y, coverMax[i].y)); } return v; }
+  #endif
+  #ifdef NIGHT
+  uniform sampler2D tLamps; uniform vec4 lampBox; uniform float lampOn, beamK; uniform vec3 lampWarm, lampCool, beamP, beamD;
+  /** Light of the lamps here on a surface that faces n, and of the truck's two slits. */
+  vec3 lampLight(vec3 p, vec3 n){
+    vec3 sum = vec3(0.); vec2 u = (p.xz + n.xz * .26 - lampBox.xy) * lampBox.zw;
+    if (lampOn > .5 && u.x > 0. && u.y > 0. && u.x < 1. && u.y < 1.) {
+      vec4 t = texture2D(tLamps, u); float h = t.a * 63.75, i = t.b * t.b * 2. * smoothstep(h + .5, h + .1, p.y) * smoothstep(h - 7.5, h - 6., p.y);
+      vec3 l = normalize(vec3((t.r * 255. - 128.) * .25, max(.3, h - p.y), (t.g * 255. - 128.) * .25)); sum = mix(lampWarm, lampCool, step(9., h) * step(h, 14.)) * i * (.20 + .80 * clamp((dot(n, l) + .3) / 1.3, 0., 1.));
+    }
+    if (beamK > 0.) { vec3 v = p - beamP; float d = length(v); v /= d; sum += vec3(1., .84, .58) * beamK * smoothstep(.86, .985, dot(v, beamD)) / (1. + d * d * .018) * smoothstep(42., 18., d) * clamp(-dot(n, v) + .12, 0., 1.); }
+    byLamp = smoothstep(.02, .22, dot(sum, vec3(.33))); return sum;
+  }
+  #endif
   vec3 haze(vec3 c, vec3 p){
     vec3 v = p - cameraPosition; float d = length(v); v /= d; float f = 1. - exp(-d * hazeK - pow(d * hazeK * .55, 2.));
     float s = max(dot(v, sunDir), 0.); return mix(c, hazeColor + hazeSun * (pow(s, 5.) * .30 + pow(s, 40.) * .35), f);
@@ -92,7 +135,11 @@ export function dress<M extends Material>(m: M, o: Dress): M {
       .replace('#include <color_fragment>', `#include <color_fragment>\n${o.colour ?? ''}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${o.rough ?? ''}`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${o.normal ?? ''}`)
-      .replace('#include <lights_fragment_begin>', `float valleySun = ${o.sun ?? 'farSun(vW, .0011)'}, roofShare = skyShare(vW);\n` + LIGHTS)
+      .replace('#include <lights_fragment_begin>', `float valleySun = ${o.sun ?? 'farSun(vW, .0011)'}, roofShare = skyShare(vW);\n` + LIGHTS + `
+#ifdef NIGHT
+  reflectedLight.directDiffuse += diffuseColor.rgb * (1. - .6 * metalnessFactor) * .3183 * lampLight(vW, inverseTransformDirection(normal, viewMatrix));
+#endif
+`)
       .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
         #ifdef RE_IndirectDiffuse
           irradiance *= roofShare;
@@ -100,9 +147,9 @@ export function dress<M extends Material>(m: M, o: Dress): M {
         #ifdef RE_IndirectSpecular
           radiance *= roofShare;
         #endif`)
-      .replace('#include <opaque_fragment>', 'outgoingLight = haze(outgoingLight, vW);\n#include <opaque_fragment>');
+      .replace('#include <opaque_fragment>', 'outgoingLight = moonEyes(haze(outgoingLight, vW));\n#include <opaque_fragment>');
   };
-  m.customProgramCacheKey = () => `dress-${o.key}`;
+  m.customProgramCacheKey = () => `dress-${o.key}-${dark}-${mapped}`;
   return m;
 }
 // The sun is the only directional light: after its own near shadow, add the valley-wide one

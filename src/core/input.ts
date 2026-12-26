@@ -64,6 +64,8 @@ export class Input {
     if (a === 'mode') c.mode = true;
     if (a === 'heal') c.heal = true;
     if (a === 'gait') c.gait = true;
+    if (a === 'glass') c.glass = true;
+    if (a === 'map') c.map = true;
     if (a.startsWith('slot')) c.slot = Number(a.slice(4));
   }
 

@@ -2,7 +2,7 @@
 
 A first-person stealth shooter for desktop browsers. Working title.
 
-**State:** Phase 2 of 6. An outpost in a snowy valley with five guards, and a practice range with four weapons. There are no missions with a goal yet. See [docs/PROGRESS.md](docs/PROGRESS.md).
+**State:** Phase 3 of 6. The first mission, COLD OPEN, can be played from start to finish as a grey box, by four ways in. There is also an outpost with five guards and a practice range. See [docs/PROGRESS.md](docs/PROGRESS.md).
 
 ## Run
 
@@ -26,9 +26,11 @@ Open the address it prints. Add `?debug` to change any gameplay number while you
 | Climb or hop | `Space` |
 | Lean | `Q`, `E` |
 | Fire, aim | left mouse, right mouse |
-| Scope zoom | mouse wheel |
+| Zoom of scope, binoculars and map | mouse wheel |
+| Binoculars. Hold them on something to mark it | `V` |
+| Map. Left mouse sets a pin, right mouse shows heat once he has a terminal | `M` |
 | Reload, fire mode | `R`, `B` |
-| Use, tie up, take. Tap to drag a body, hold to search it | `F` |
+| Use, open, cut wire, tie up, take. Tap to drag a body, hold to search it | `F` |
 | Med-syringe | `H` |
 | Shepherd, Sable-9, Volk, Longinus | `1` `2` `3` `4` |
 
@@ -38,6 +40,7 @@ Everything except looking and the wheel can be changed under **Controls**.
 
 ```
 npm test          headless tests of the simulation, ballistics and level data
+npm run validate  checks every mission: ways in, cameras, truck, reachable objectives
 npm run smoke     plays the real build in a browser (first time: npx playwright install chromium)
 npm run shots     screenshots into shots/
 npm run perf      boot time, frame cost and memory on this machine
@@ -61,7 +64,9 @@ Every folder in `missions/` with a `level.json` appears in the menu, sorted by i
 - The yard is edited by hand: [missions/yard/level.json](missions/yard/level.json).
 - The outpost is written by a script: change [tools/levels/outpost.py](tools/levels/outpost.py), then run `python tools/levels/outpost.py missions/outpost/level.json`.
 
-A place with guards also needs `npm run nav`, which works out where they can walk. Run it again after moving anything solid, then `npm test`. Objectives, briefings and saves arrive in Phase 3.
+- COLD OPEN is written the same way: `python tools/levels/cold_open.py missions/cold_open/level.json`.
+
+A place with guards also needs `npm run nav`, which works out where they can walk. Run it again after moving anything solid, then `npm run validate` and `npm test`. `tests/routes.test.ts` sends a test player through COLD OPEN by every way in.
 
 ## Art
 

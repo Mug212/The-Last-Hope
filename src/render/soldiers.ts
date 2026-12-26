@@ -9,6 +9,7 @@ import { Gait, type Stand } from './gait';
 import { Loose } from './loose';
 import { Person } from './person';
 import { numbers, poses, type Num, type Pose } from './poses';
+import { plainer } from './reach';
 import { dress, scanned } from './shading';
 
 const D2 = Math.PI * 2, UP = new Vector3(0, 1, 0), X = new Vector3(1, 0, 0);
@@ -42,7 +43,7 @@ class Soldier {
   private rest: { hips: Vector3; chest: Vector3 }; private blanket: Mesh | null = null; private smokeMesh: Mesh | null = null;
   private wrist = [new Vector3(), new Vector3()];
 
-  constructor(readonly g: Guard, private scene: Scene, private sim: Sim, a: Assets, private fx: Effects, material: Material, shared: Shared, drop: (at: Vector3, s: Parameters<Effects['step']>[1], hard: number, what: 'rifle' | 'helmet') => void) {
+  constructor(readonly g: Guard, private scene: Scene, private sim: Sim, a: Assets, private fx: Effects, material: Material, shared: Shared, private simple: (g: BufferGeometry) => BufferGeometry, drop: (at: Vector3, s: Parameters<Effects['step']>[1], hard: number, what: 'rifle' | 'helmet') => void) {
     this.person = new Person(a.soldier); const b = this.person.bones, root = this.person.root;
     this.person.mesh.material = material; for (const e of this.person.extras) e.removeFromParent();
     this.person.mesh.boundingSphere = new Sphere(new Vector3(0, 0.8, 0), 1.7); this.person.mesh.frustumCulled = true; root.scale.setScalar(0.975 + ((g.n * 37) % 11) * 0.005);
@@ -71,7 +72,7 @@ class Soldier {
   mouth(out: Vector3): Vector3 { return this.person.bones.head.localToWorld(out.set(0, 0.005, -0.14)); }
 
   private choose(sp: number): Pose {
-    const g = this.g;
+    const g = this.g; if (g.aboard) return poses.sit;
     if (g.carried) return poses.dragged; if (g.down) return g.down.back ? poses.back : poses.front; if (g.lying) return poses.sleep;
     if (g.state === 'Surrendered') return g.tied ? poses.tied : poses.hands;
     if (g.asleep) return g.riseT < 1 ? poses.sit : poses.dress;
@@ -82,6 +83,9 @@ class Soldier {
     return poses.stand;
   }
 
+  /** Far away he is the same man with fewer corners. */
+  private away = false;
+  distant(on: boolean, tiny: boolean): void { this.gun.layers.set(tiny ? 1 : 0); if (on === this.away) return; this.away = on; for (const m of [this.person.mesh, ...this.person.extras, this.gun, this.helmet]) { const o = m.userData as { near?: BufferGeometry; cast?: boolean }; o.near ??= m.geometry; o.cast ??= m.castShadow; m.geometry = on ? this.simple(o.near) : o.near; m.castShadow = !on && o.cast; } }
   update(alpha: number, dt: number): void {
     const g = this.g, sim = this.sim, person = this.person, root = person.root, b = person.bones, c = this.c;
     this.gunFall.update(dt, sim.world); this.helmetFall.update(dt, sim.world); if (this.gun.visible && g.searched && !this.held) this.gun.visible = false; // Yusuf has it now
@@ -203,7 +207,7 @@ export class Soldiers {
   readonly list: Soldier[] = [];
   onDrop: ((at: V3, surface: Parameters<Effects['step']>[1], hard: number, what: 'rifle' | 'helmet') => void) | null = null;
 
-  constructor(scene: Scene, private sim: Sim, a: Assets, fx: Effects) {
+  constructor(scene: Scene, private sim: Sim, a: Assets, private fx: Effects) {
     if (!sim.guards.list.length) return;
     const skins: Mesh[] = []; a.soldier.traverse((o) => { if (o instanceof Mesh) skins.push(o); }); const hat = skins.find((o) => o.name === 'helmet')!, src = hat.material as MeshStandardMaterial, metal = new Map<WeaponId, Material>();
     // Three washes of the same uniform, so they are not copies of one man
@@ -215,7 +219,8 @@ export class Soldiers {
       blanket: () => { const g = new PlaneGeometry(1.02, 1.5, 22, 30).rotateX(-Math.PI / 2), o = g.getAttribute('position'); for (let i = 0; i < o.count; i++) { const x = o.getX(i), z = o.getZ(i) - 0.17, tall = z > -0.1 ? lerp(0.34, 0.42, smooth(clamp((z + 0.1) / 0.35, 0, 1))) : lerp(0.34, 0.23, clamp((-0.1 - z) / 0.6, 0, 1)), k = Math.max(0, 1 - Math.pow(Math.abs(x) / 0.46, 3.2)); o.setXYZ(i, x * 0.92, 0.012 + tall * k + 0.014 * Math.sin(x * 23 + z * 9) * (0.4 + k) + 0.012 * Math.sin(z * 17 - x * 7), z); } g.computeVertexNormals(); return g; },
       wool: () => { const x = scanned(a.scans.wool, 0.4, { tint: 0x8d8a78 }); x.side = 2; return x; },
     };
-    for (const g of sim.guards.list) this.list.push(new Soldier(g, scene, sim, a, fx, tints[g.n % 3]!, shared, (at, s, h, what) => this.onDrop?.(at, s, h, what)));
+    const made = new Map<BufferGeometry, BufferGeometry>(), simple = (g: BufferGeometry): BufferGeometry => { let x = made.get(g); if (!x) { x = plainer(g, 0.16, 0.03) ?? g; made.set(g, x); } return x; };
+    for (const g of sim.guards.list) this.list.push(new Soldier(g, scene, sim, a, fx, tints[g.n % 3]!, shared, simple, (at, s, h, what) => this.onDrop?.(at, s, h, what)));
     const of = (id: number): Soldier | undefined => this.list.find((s) => s.g.id === id), bus = sim.bus;
     bus.on('guardShot', (e) => { const s = of(e.id); if (!s) return; s.kick = 1; fx.muzzle(s.muzzle(v), e.dir, false, e.weapon === 'longinus' ? 1.4 : 0.8); });
     bus.on('hit', (e) => { const s = of(e.target); if (s && !e.down) this.flinch(s, e); });
@@ -224,11 +229,11 @@ export class Soldiers {
   }
   private flinch(s: Soldier, e: SimEvents['hit']): void { const y = s.person.root.rotation.y, dx = e.pos.x - s.g.pos.x, dz = e.pos.z - s.g.pos.z; s.flinch = 1; s.flinchSide = Math.sign(dx * Math.cos(y) - dz * Math.sin(y)) || 1; s.flinchBack = -dx * Math.sin(y) - dz * Math.cos(y) > 0 ? 1 : -1; }
 
-  update(alpha: number, dt: number): void {
-    const p = this.sim.player;
+  update(alpha: number, dt: number, zoom: number): void {
+    const p = this.sim.player, eye = this.fx.camera;
     for (const s of this.list) {
       if (s.g.sees) s.aimPoint.set(lerp(p.prevPos.x, p.pos.x, alpha), lerp(p.prevPos.y, p.pos.y, alpha) + p.bodyHeight() * 0.62, lerp(p.prevPos.z, p.pos.z, alpha)); else s.aimPoint.set(s.g.known.x, s.g.known.y + 1.15, s.g.known.z);
-      s.update(alpha, dt);
+      s.update(alpha, dt); const d = eye.distanceTo(s.person.root.position) / zoom; s.distant(d > 34, d > 80);
     }
   }
 }

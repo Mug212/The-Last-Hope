@@ -49,6 +49,8 @@ export function look(world: StaticWorld, g: Guard, p: Player, out: Look, leaves?
   out.dist = Math.hypot(p.pos.x - b.x, p.pos.y + p.eye * 0.7 - b.y, p.pos.z - b.z);
   out.zone = zoneOf(g, p.pos, alert);
   out.share = out.zone === 0 || Math.abs(p.pos.y - g.pos.y) > 40 ? 0 : exposure(world, b, p, leaves);
+  // Behind his back there is only a feeling, slow enough for one breath and one step
+  if (out.zone === 3 && p.stance !== 'stand' && !alert && Math.abs(angle(yawTo(g.pos, p.pos) - g.looking)) > tuning.guard.knifeBehind) out.share *= tuning.guard.behind;
   if (out.share === 0) out.zone = 0;
   return out;
 }
@@ -60,7 +62,8 @@ export function sightRate(l: Look, light: number, visibility: number, state: Gua
   const near = 5, k = clamp(1 - (l.dist - near) / (far * (alert > 1.4 ? 1.4 : 1) - near), 0, 1) ** t.fall;
   // Close by, darkness helps less: he can hear breathing and see a shape
   const lit = Math.max(t.darkest, light) * (l.dist < 6 ? 1 + (6 - l.dist) * 0.25 : 1);
-  return t.rate * zone * k * Math.min(1.2, lit) * visibility * l.share * alert * haze * (l.zone === 3 ? 1.6 : 1);
+  const rate = t.rate * zone * k * Math.min(1.2, lit) * visibility * l.share * alert * haze * (l.zone === 3 ? 1.6 : 1);
+  return rate < t.faint && l.zone !== 3 ? 0 : rate;
 }
 
 /** What is left of a sound's reach after walls and wind. */

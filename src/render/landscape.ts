@@ -5,13 +5,14 @@ import {
 } from 'three';
 import type { BuiltLevel } from '../world/level';
 import type { Assets } from './assets';
+import { plainer, type Reach } from './reach';
 import { wearMap } from './wear';
 import { common, dress, shared, SKY_GAIN, SUN } from './shading';
 
 type Quality = 'low' | 'medium' | 'high';
 /** Trees drawn as full models around the camera, how far small things are drawn, and the valley shadow's width. */
 const LEVELS: Record<Quality, { trees: number; reach: number; clutter: number; far: number }> = {
-  low: { trees: 26, reach: 34, clutter: 0.45, far: 2048 }, medium: { trees: 60, reach: 60, clutter: 0.7, far: 4096 }, high: { trees: 250, reach: 85, clutter: 1, far: 4096 },
+  low: { trees: 20, reach: 34, clutter: 0.45, far: 2048 }, medium: { trees: 60, reach: 60, clutter: 0.7, far: 4096 }, high: { trees: 250, reach: 85, clutter: 1, far: 4096 },
 };
 const UP = new Vector3(0, 1, 0);
 
@@ -41,7 +42,7 @@ export class Landscape {
   private treeAt = new Float32Array(0); private order: Float32Array = new Float32Array(0);
   private last = new Vector3(1e9, 0, 0); private lastReach = 0; private lastNear = 0; private view = new Frustum(); private pv = new Matrix4(); private ball = new Sphere();
   private sky: Mesh; private far: WebGLRenderTarget | null = null; private caster = new Scene(); private quality: Quality = 'medium'; private wantD = 40;
-  constructor(private scene: Scene, private level: BuiltLevel, private a: Assets) {
+  constructor(private scene: Scene, private level: BuiltLevel, private a: Assets, private reach: Reach, private low: boolean) {
     this.sky = this.buildSky(); this.buildMountains(); this.buildGround(); this.buildForest(); this.buildStones(); this.buildSmall();
   }
 
@@ -52,10 +53,15 @@ export class Landscape {
     const sky = new Mesh(new SphereGeometry(3600, 48, 24), new ShaderMaterial({
       side: BackSide, depthWrite: false, depthTest: false, fog: false, uniforms: { ...shared, tSky: { value: this.a.sky } },
       vertexShader: 'varying vec3 d; void main(){ d = position; vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.); gl_Position = p; }',
-      fragmentShader: `varying vec3 d; uniform sampler2D tSky; ${common()}
+      fragmentShader: `varying vec3 d; uniform sampler2D tSky; uniform float night; ${common()}
+        float star(vec3 n){ vec3 p = n * 190., i = floor(p); float s = 0.; vec3 h = fract(sin(vec3(dot(i, vec3(12.9, 78.2, 37.7)), dot(i, vec3(39.3, 11.1, 83.1)), dot(i, vec3(73.1, 52.2, 9.7)))) * 43758.5); vec3 o = fract(p) - .5 - (h - .5) * .5; return step(.986, h.x) * smoothstep(.22, .02, length(o)) * (.25 + h.y * h.y * h.y * 2.6); }
         void main(){ vec3 n = normalize(d); vec2 uv = vec2(atan(n.z, n.x) / 6.2831853 + .5, 1. - (.5 - asin(clamp(n.y, -1., 1.)) / 3.14159265) / .53);
           vec3 c = textureGrad(tSky, uv, vec2(2e-4, 0.), vec2(0., 2e-4)).rgb; c = c * c * 6. * ${SKY_GAIN.toFixed(2)}; float s = max(dot(n, sunDir), 0.);
           float low = exp(-max(n.y, 0.) * 9.); c = mix(c, hazeColor + hazeSun * (pow(s, 5.) * .30 + pow(s, 40.) * .35), low * .55); c += vec3(1., .78, .52) * (pow(s, 1800.) * 22. + pow(s, 90.) * .5);
+          if (night > .5) { // The same sky after midnight: thin cloud, stars between, and half a moon
+            float cloud = dot(c, vec3(.33)); c = vec3(.30, .42, .78) * (.012 + .026 * pow(min(cloud, 1.4), 1.3)); c += vec3(.8, .88, 1.) * star(n) * smoothstep(.02, .22, n.y) * smoothstep(.95, .3, cloud) * .55;
+            vec3 up_ = normalize(cross(sunDir, vec3(0., 1., 0.))); vec2 q = vec2(dot(n, up_), dot(n, cross(up_, sunDir))) / .0125; float disc = smoothstep(1.02, .96, length(q)) * step(0., dot(n, sunDir)), half_ = smoothstep(-.12, .16, q.x * .92 - q.y * .38);
+            c = mix(c, vec3(1.15, 1.1, 1.) * (.02 + .98 * half_) * (.72 + .35 * texture2D(tNoise, q * .11).b), disc); c += vec3(.35, .45, .7) * (pow(s, 900.) * .16 + pow(s, 60.) * .035); c = mix(c, hazeColor, low * .6); }
           gl_FragColor = vec4(c, 1.);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -65,9 +71,9 @@ export class Landscape {
   }
 
   private buildMountains(): void {
-    const A = 640, Q = 72, h = this.a.mountain.heights, pos = new Float32Array(A * Q * 3), idx = new Uint32Array(A * (Q - 1) * 6); let o = 0;
+    const from = this.a.mountain.heights, k_ = this.low ? 2 : 1, A = 640 / k_, Q = k_ > 1 ? 36 : 72, h = k_ > 1 ? Uint16Array.from({ length: A * Q }, (_, n) => from[Math.floor(n / Q) * k_ * 72 + Math.min(71, (n % Q) * k_ + (n % Q === Q - 1 ? 1 : 0))]!) : from, pos = new Float32Array(A * Q * 3), idx = new Uint32Array(A * (Q - 1) * 6); let o = 0;
     for (let i = 0; i < A; i++) for (let k = 0; k < Q; k++) {
-      const a = (i / A) * Math.PI * 2, r = 400 + 2550 * Math.pow(k / (Q - 1), 1.35), p = (i * Q + k) * 3; pos[p] = Math.sin(a) * r; pos[p + 1] = h[i * Q + k]! / 32 - 4; pos[p + 2] = -Math.cos(a) * r;
+      const a = (i / A) * Math.PI * 2, r = 400 + 2550 * Math.pow((k_ > 1 ? (k === Q - 1 ? 71 : k * 2) : k) / 71, 1.35), p = (i * Q + k) * 3; pos[p] = Math.sin(a) * r; pos[p + 1] = h[i * Q + k]! / 32 - 4; pos[p + 2] = -Math.cos(a) * r;
       if (k < Q - 1) { const b = i * Q + k, c = ((i + 1) % A) * Q + k; idx.set([b, b + 1, c, c, b + 1, c + 1], o); o += 6; }
     }
     const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(pos, 3)); g.setAttribute('normal', new BufferAttribute(new Float32Array(pos.length).fill(0).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3)); g.setIndex(new BufferAttribute(idx, 1));
@@ -140,7 +146,7 @@ export class Landscape {
       for (let r = 0; r < jn; r++) { const s = ((j + r) * g.cols + i) * 6; idx.set(src.subarray(s, s + n * 6), r * n * 6); }
       const t = new BufferGeometry(); t.setAttribute('position', pos); t.setAttribute('normal', g.geometry.getAttribute('normal')); t.setIndex(new BufferAttribute(idx, 1));
       const s = new Sphere(), lo = new Vector3(1e9, 1e9, 1e9), hi = lo.clone().negate(), v = new Vector3(); for (const k of idx) { v.fromBufferAttribute(pos, k); lo.min(v); hi.max(v); } s.center.addVectors(lo, hi).multiplyScalar(0.5); s.radius = lo.distanceTo(hi) / 2; t.boundingSphere = s;
-      const mesh = new Mesh(t, m); mesh.renderOrder = 3; mesh.receiveShadow = true; mesh.matrixAutoUpdate = false; this.scene.add(mesh); this.caster.add(new Mesh(t, solid));
+      const mesh = new Mesh(t, m); mesh.renderOrder = 3; mesh.receiveShadow = true; mesh.matrixAutoUpdate = false; this.scene.add(mesh); this.caster.add(new Mesh(t, solid)); this.reach.add(mesh, s.center.x, s.center.y, s.center.z, s.radius, 1e9, plainer(t, 0.25, 0.35, true), this.low ? 45 : 70);
     }
   }
 
@@ -159,7 +165,7 @@ export class Landscape {
     const q = new Quaternion(), s = new Vector3(), p = new Vector3(), H = [12.136, 11.726, 9.998, 19.523, 14.547, 15.272];
     T.forEach((t, i) => this.treeAt.set([t.x, t.y, t.z], i * 3));
     names.forEach((n, k) => {
-      const group = this.a.firs.get(n)!, parts = (group.children as Mesh[]).map((c, i) => ({ g: c.geometry, m: mats[k > 2 ? 1 : 0]![i as 0 | 1] })), own = T.filter((t) => t.kind === k);
+      const group = this.a.firs.get(n)!, parts = (group.children as Mesh[]).map((c, i) => ({ g: (this.low && i === 1 && plainer(c.geometry, 0.35, 0.03)) || c.geometry, m: mats[k > 2 ? 1 : 0]![i as 0 | 1] })), own = T.filter((t) => t.kind === k);
       const sc = new Scatter(new Float32Array(own.flatMap((t) => [t.x, t.y + 4, t.z])), own.map((t) => new Matrix4().compose(p.set(t.x, t.y, t.z), q.setFromAxisAngle(UP, t.yaw), s.setScalar(t.scale))), parts, 90, k > 2 ? 14 : 7, false);
       this.trees.push(sc); for (const m of sc.meshes) this.scene.add(m);
     });

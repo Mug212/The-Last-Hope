@@ -49,8 +49,8 @@ export class Physics {
    * Any size of box. Capsule contacts lose precision against big cuboids: at 350 m half-width a standing
    * player sinks 0.7 m, at 800 m he falls through. Large boxes become one mesh of small triangles instead.
    */
-  addLargeBox(c: V3, half: V3, q: { x: number; y: number; z: number; w: number }, cell = 8): void {
-    if (Math.max(half.x, half.y, half.z) <= cell) { this.addBox(c, half, q); return; }
+  addLargeBox(c: V3, half: V3, q: { x: number; y: number; z: number; w: number }, cell = 8): RAPIER.Collider {
+    if (Math.max(half.x, half.y, half.z) <= cell) return this.addBox(c, half, q);
     const verts: number[] = [], idx: number[] = [];
     const h = [half.x, half.y, half.z];
     for (let axis = 0; axis < 3; axis++) {
@@ -69,7 +69,7 @@ export class Physics {
         }
       }
     }
-    this.world.createCollider(
+    return this.world.createCollider(
       RAPIER.ColliderDesc.trimesh(new Float32Array(verts), new Uint32Array(idx), RAPIER.TriMeshFlags.FIX_INTERNAL_EDGES)
         .setTranslation(c.x, c.y, c.z).setRotation(q).setCollisionGroups(groups(STATIC, 0xffff)),
     );
@@ -99,6 +99,17 @@ export class Physics {
     return body;
   }
 
+  /** Fixed boxes by their number in the level file. */
+  readonly numbered = new Map<number, RAPIER.Collider>();
+  solid(i: number, on: boolean): void { const c = this.numbered.get(i); if (c) this.enable(c, on); }
+  /** A door swings out of the way, or a truck's box appears. */
+  enable(c: RAPIER.Collider, on: boolean): void { if (c.isEnabled() === on) return; c.setEnabled(on); this.changed = true; }
+  /** A box that is moved by hand and that nobody can push. */
+  addMover(half: V3): RAPIER.Collider {
+    this.changed = true; const body = this.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased());
+    return this.world.createCollider(RAPIER.ColliderDesc.cuboid(half.x, half.y, half.z).setCollisionGroups(groups(STATIC, 0xffff)), body);
+  }
+  moveMover(c: RAPIER.Collider, at: V3, yaw: number): void { const b = c.parent()!; b.setTranslation(at, true); b.setRotation({ x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) }, true); this.changed = true; }
   remove(c: RAPIER.Collider): void { this.world.removeCollider(c, true); this.changed = true; }
 
   place(feet: V3): void {

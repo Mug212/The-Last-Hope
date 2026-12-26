@@ -6,7 +6,21 @@ import type { TerrainSpec } from './terrain';
 
 type P3 = [number, number, number];
 /** `p` is the centre of the base, `d` is width, height, depth. For `cyl`, `d` is diameter, height. */
-export interface SolidSpec { s: 'box' | 'cyl'; p: P3; d: P3 | [number, number]; m: Surface; r?: number; rx?: number; rz?: number; note?: string; /** False for a solid that stops things but is not drawn, because a model stands there. */ seen?: boolean }
+export interface SolidSpec { /** `dome` is half a ball, `d` its diameter and height. */ s: 'box' | 'cyl' | 'dome'; p: P3; d: P3 | [number, number]; m: Surface; r?: number; rx?: number; rz?: number; note?: string; /** False for a solid that stops things but is not drawn, because a model stands there. */ seen?: boolean; /** Wire that can be cut. */ cut?: boolean }
+/** Middle of the foot, width and height, turn in degrees. Hinged on its left, or on its right with -1. */
+export interface DoorFile { id: string; name: string; p: P3; w: number; h: number; r: number; m: Surface; hinge?: 1 | -1; lock?: 'pick' | 'code'; gate?: boolean; bar?: boolean }
+export interface MissionFile {
+  starts: { id: string; title: string; text: string; p: P3; yaw: number; /** Seconds after midnight. */ clock: number }[];
+  cameras: { id: string; name: string; p: P3; r: number; sweep: number; period: number; range: number }[];
+  devices: { id: string; kind: 'generator' | 'fuse' | 'server' | 'radar' | 'terminal' | 'take'; p: P3; r?: number; hold: number; label: string; gives?: WeaponId | 'syringe' }[];
+  objectives: { id: string; text: string; done: 'copy' | 'radar' }[];
+  /** `yard` is the corner after which he drives slowly, `due` the second he sets out. */
+  truck?: { way: P3[]; speed: number; yard: number; due: number; driver: string; stops: { at: number; wait: number; say?: string; gate?: string }[] };
+  desk?: P3; exit: { p: P3; radius: number; text: string; early: string };
+  copy: { seconds: number; lines: { t: number; text: string }[] };
+  /** Names on the maps. `kids` is what the children wrote, and where they thought it was. */
+  names: { t: string; p: [number, number]; kids?: string; at?: [number, number] }[]; bounds: [number, number, number, number];
+}
 /** A piece of the kit in assets/props/outpost.glb: its name, the centre of its base, turn in degrees and size. */
 export interface ModelSpec { m: string; p: P3; r?: number; s?: P3 }
 export interface LevelFile {
@@ -28,25 +42,32 @@ export interface LevelFile {
   signs: { t: string; p: P3; r?: number; w?: number }[];
   flags: P3[];
   /** `fire` is a burning barrel: it cannot be shot out. */
-  lamps: { p: P3; range: number; fire?: boolean }[];
+  lamps: { p: P3; range: number; fire?: boolean; circuit?: 'main' | 'comms' }[];
   /** Where the camera drifts behind the menu. */
   menu?: { p: P3; look: P3 };
   pines: { x: [number, number]; z: [number, number]; n: number }[];
   /** Wheel marks in the snow, as lines of [x, z] points down the middle. */
   ruts?: [number, number][][];
+  /** Loose stones laid by hand, for the eye only: kind, x, y, z, turn, size. */
+  stones?: number[][];
   zones: { a: Acoustic; min: P3; max: P3 }[];
   /** Roofed places. `sky` is the share of outdoor light that gets in. */
   covers?: { min: P3; max: P3; sky: number }[];
   /** Where guards can walk: x0, z0, x1, z1. Needed when there are guards. */
   nav?: [number, number, number, number];
+  /** Grid for baking it, metres. Finer finds narrower ways and makes a bigger file. */
+  navCell?: number;
+  /** Places nobody walks although nothing stands there yet: x, z, width, depth, turn. */
+  blocks?: [number, number, number, number, number][];
+  doors?: DoorFile[]; mission?: MissionFile;
   /** A guard walks his stops in order and starts again. `yaw` in degrees is where he looks while he waits, or where his feet point in `bed`. */
-  guards?: { id: string; name: string; weapon: WeaponId; nerve: number; radio: boolean; helmet: boolean; route: { p: P3; yaw?: number; wait: number; do: Job; bed?: P3 }[] }[];
+  guards?: { id: string; name: string; weapon: WeaponId; nerve: number; radio: boolean; helmet: boolean; role?: 'operator' | 'technician' | 'driver' | 'post'; route: { p: P3; yaw?: number; wait: number; do: Job; bed?: P3 }[] }[];
   /** Alarm buttons on walls. */
   alarms?: P3[];
   /** Places where a body disappears. */
   hides?: { id: string; p: P3; label: string }[];
   /** Outdoor light: how much of it is sky and how much is sun. */
-  day?: { sky: number; sun: number };
+  day?: { sky: number; sun: number; night?: boolean };
   /** What he carries: spare magazines or loose rounds by weapon. Everything when left out. */
   kit?: Partial<Record<WeaponId, number>>;
   /** What two men say when they stand together, line by line in turns. */
@@ -89,9 +110,9 @@ export function validateLevel(raw: unknown): string[] {
   };
   const surface = (w: string, v: unknown): void => { if (!surfaceNames.includes(v as Surface)) bad(w, `unknown surface "${String(v)}"`); };
   each('solids', (o, w) => {
-    if (o.s !== 'box' && o.s !== 'cyl') bad(w, `unknown shape "${String(o.s)}"`);
+    if (o.s !== 'box' && o.s !== 'cyl' && o.s !== 'dome') bad(w, `unknown shape "${String(o.s)}"`);
     if (!p3(o.p)) bad(w, 'p needs [x, y, z]');
-    const n = o.s === 'cyl' ? 2 : 3;
+    const n = o.s === 'box' ? 3 : 2;
     if (!Array.isArray(o.d) || o.d.length !== n || !o.d.every((v) => num(v) && v > 0)) bad(w, `d needs ${n} positive numbers`);
     surface(w, o.m);
   });
@@ -110,6 +131,7 @@ export function validateLevel(raw: unknown): string[] {
   each('flags', (o, w) => { if (!p3(o)) bad(w, 'needs [x, y, z]'); });
   each('lamps', (o, w) => { if (!p3(o.p)) bad(w, 'p'); });
   each('pines', (o, w) => { if (!num(o.n)) bad(w, 'n'); });
+  if (l.stones !== undefined && (!Array.isArray(l.stones) || !l.stones.every((r) => Array.isArray(r) && r.length === 6 && r.every(num) && r[0] >= 0 && r[0] <= 6))) bad('stones', 'needs lists of six numbers');
   if (l.ruts !== undefined && (!Array.isArray(l.ruts) || !l.ruts.every((r) => Array.isArray(r) && r.length > 1 && r.every((q) => Array.isArray(q) && q.length === 2 && q.every(num))))) bad('ruts', 'needs lines of at least two [x, z] points');
   each('zones', (o, w) => { if (!acoustics.includes(o.a as string)) bad(w, `unknown acoustic "${String(o.a)}"`); if (!p3(o.min) || !p3(o.max)) bad(w, 'min and max'); });
   if (l.covers !== undefined) each('covers', (o, w) => { if (!p3(o.min) || !p3(o.max) || !num(o.sky)) bad(w, 'needs min, max and sky'); });
@@ -125,5 +147,27 @@ export function validateLevel(raw: unknown): string[] {
   if (l.alarms !== undefined) each('alarms', (o, w) => { if (!p3(o)) bad(w, 'needs [x, y, z]'); });
   if (l.hides !== undefined) each('hides', (o, w) => { id(w, o.id); if (!p3(o.p)) bad(w, 'p'); if (typeof o.label !== 'string') bad(w, 'label'); });
   if (l.chatter !== undefined && (!Array.isArray(l.chatter) || !l.chatter.every((c) => Array.isArray(c) && c.length > 1 && c.every((x) => typeof x === 'string')))) bad('chatter', 'needs lists of at least two lines');
+  if (l.doors !== undefined) each('doors', (o, w) => { id(w, o.id); if (typeof o.name !== 'string' || !o.name) bad(w, 'name'); if (!p3(o.p)) bad(w, 'p'); if (!num(o.w) || !num(o.h) || !num(o.r)) bad(w, 'w, h and r need numbers'); surface(w, o.m); if (o.lock !== undefined && o.lock !== 'pick' && o.lock !== 'code') bad(w, 'lock must be pick or code'); });
+  if (l.mission !== undefined) mission(l, l.mission as Record<string, unknown>, bad, id, num, p3);
   return errors;
+}
+
+type Bad = (where: string, what: string) => void;
+function mission(l: Record<string, unknown>, m: Record<string, unknown>, bad: Bad, id: (w: string, v: unknown) => void, num: (v: unknown) => v is number, p3: (v: unknown) => boolean): void {
+  const list = (key: string, fn: (o: Record<string, unknown>, where: string) => void): void => { const a = m[key]; if (!Array.isArray(a)) return bad(`mission.${key}`, 'missing list'); a.forEach((o, i) => fn(o as Record<string, unknown>, `mission.${key}[${i}]`)); };
+  const text = (o: Record<string, unknown>, w: string, ...keys: string[]): void => { for (const k of keys) if (typeof o[k] !== 'string' || !o[k]) bad(w, `${k} needs text`); };
+  if (!l.terrain) bad('mission', 'needs terrain'); if (!Array.isArray(m.starts) || !m.starts.length) bad('mission.starts', 'needs at least one');
+  list('starts', (o, w) => { id(w, o.id); text(o, w, 'title', 'text'); if (!p3(o.p) || !num(o.yaw) || !num(o.clock)) bad(w, 'needs p, yaw and clock'); });
+  list('cameras', (o, w) => { id(w, o.id); text(o, w, 'name'); if (!p3(o.p) || ![o.r, o.sweep, o.period, o.range].every(num)) bad(w, 'needs p, r, sweep, period and range'); });
+  list('devices', (o, w) => { id(w, o.id); text(o, w, 'label'); if (!['generator', 'fuse', 'server', 'radar', 'terminal', 'take'].includes(o.kind as string)) bad(w, `unknown device "${String(o.kind)}"`); if (!p3(o.p) || !num(o.hold)) bad(w, 'needs p and hold'); if (o.kind === 'take' && o.gives !== 'syringe' && !guns.includes(o.gives as string)) bad(w, 'gives nothing known'); });
+  const kinds = new Set((Array.isArray(m.devices) ? m.devices : []).map((d: { kind?: string }) => d.kind));
+  list('objectives', (o, w) => { id(w, o.id); text(o, w, 'text'); if (o.done !== 'copy' && o.done !== 'radar') bad(w, 'done must be copy or radar'); else if (!kinds.has(o.done === 'copy' ? 'server' : 'radar')) bad(w, 'nothing in the level can finish it'); });
+  const guards = (Array.isArray(l.guards) ? l.guards : []) as { id?: string; role?: string }[];
+  if (Array.isArray(m.cameras) && m.cameras.length && (!p3(m.desk) || !guards.some((g) => g.role === 'operator'))) bad('mission.desk', 'cameras need a desk and a guard with the role operator');
+  const t = m.truck as Record<string, unknown> | undefined, gates = new Set(((Array.isArray(l.doors) ? l.doors : []) as { id?: string; gate?: boolean }[]).filter((d) => d.gate).map((d) => d.id));
+  if (t) { const n = Array.isArray(t.way) ? t.way.length : 0; if (n < 2 || !(t.way as unknown[]).every(p3)) bad('mission.truck.way', 'needs at least two [x, y, z]'); if (![t.speed, t.yard, t.due].every(num)) bad('mission.truck', 'needs speed, yard and due'); if (!guards.some((g) => g.id === t.driver && g.role === 'driver')) bad('mission.truck.driver', 'needs a guard with the role driver'); for (const s of (t.stops ?? []) as { at?: number; wait?: number; gate?: string }[]) { if (!num(s.at) || s.at < 1 || s.at >= n || !num(s.wait)) bad('mission.truck.stops', 'each needs a corner of the way and a wait'); if (s.gate !== undefined && !gates.has(s.gate)) bad('mission.truck.stops', `no gate called "${s.gate}"`); } }
+  const e = m.exit as Record<string, unknown> | undefined; if (!e || !p3(e.p) || !num(e.radius)) bad('mission.exit', 'needs p and radius'); else text(e, 'mission.exit', 'text', 'early');
+  const c = m.copy as { seconds?: unknown; lines?: { t?: unknown; text?: unknown }[] } | undefined; if (!c || !num(c.seconds) || !Array.isArray(c.lines) || !c.lines.every((x) => num(x.t) && typeof x.text === 'string')) bad('mission.copy', 'needs seconds and lines');
+  list('names', (o, w) => { text(o, w, 't'); if (!Array.isArray(o.p) || o.p.length !== 2) bad(w, 'p needs [x, z]'); });
+  if (!Array.isArray(m.bounds) || m.bounds.length !== 4 || !m.bounds.every(num)) bad('mission.bounds', 'needs [x0, z0, x1, z1]');
 }

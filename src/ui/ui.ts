@@ -3,16 +3,22 @@ import { canKeepCtrl, toggleFullscreen } from '../core/safe';
 import { keyName, type Input } from '../core/input';
 import type { Sim } from '../sim/sim';
 import { DEG } from '../sim/math';
+import type { MissionFile } from '../world/schema';
 import type { Place } from '../world/places';
 import { Alerts } from './alerts';
+import { MapView } from './map';
 
 type Kids = (Node | string)[];
 export const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> & { cls?: string } = {}, ...kids: Kids): HTMLElementTagNameMap[K] => {
   const n = document.createElement(tag); const { cls, ...rest } = props; Object.assign(n, rest); if (cls) n.className = cls; n.append(...kids); return n;
 };
 
+/** What the end screen says about a finished mission. */
+export interface Result { time: number; seen: boolean; alarm: boolean; killed: number }
 export interface UiHooks { play(): void; resume(): void; quit(): void; changed(): void; go(place: string): void }
-const inside = (title: string): string => title.charAt(0).toLowerCase() + title.slice(1);
+/** "The range" becomes "the range" inside a sentence. A mission keeps its capitals. */
+const inside = (title: string): string => (title === title.toUpperCase() ? title : title.charAt(0).toLowerCase() + title.slice(1));
+export const span = (s: number): string => { const n = Math.max(0, Math.round(s)), two = (v: number): string => String(v).padStart(2, '0'); return n >= 3600 ? `${Math.floor(n / 3600)}:${two(Math.floor(n / 60) % 60)}:${two(n % 60)}` : `${Math.floor(n / 60)}:${two(n % 60)}`; };
 
 /** Menus are plain HTML: readable by screen readers, usable by keyboard, never drawn on the canvas. */
 export class Ui {
@@ -20,33 +26,49 @@ export class Ui {
   private main: HTMLElement; private pause: HTMLElement; private settings: HTMLElement; private controls: HTMLElement; private fatal: HTMLElement;
   private bar: HTMLElement; private status: HTMLElement; private playBtn: HTMLButtonElement; private pauseTitle: HTMLElement; private pauseNote: HTMLElement; private resumeBtn: HTMLButtonElement;
   private from: 'main' | 'pause' = 'main';
+  /** Which way into the mission is chosen in the menu. */
+  start = ''; private tasks = el('ul', { cls: 'tasks', hidden: true }); private over: HTMLElement; private facts = el('dl', { cls: 'facts' }); private againBtn: HTMLButtonElement;
   private black = el('div', { cls: 'black' }); private last = el('p', { cls: 'last' });
 
   constructor(private root: HTMLElement, private s: Settings, private input: Input, private hooks: UiHooks, here: Place, others: readonly Place[]) {
-    this.hud = new Hud(s); const place = inside(here.title); this.black.append(this.last);
+    const mission = (here.raw as { mission?: MissionFile }).mission; this.hud = new Hud(s); const place = inside(here.title); this.black.append(this.last);
     this.bar = el('i'); this.status = el('div', {}, `Preparing ${place}`);
     const track = el('div', { cls: 'bar' }, this.bar);
-    this.playBtn = el('button', { type: 'button', disabled: true, onclick: () => hooks.play() }, `Enter ${place}`);
+    this.playBtn = el('button', { type: 'button', disabled: true, onclick: () => hooks.play() }, mission ? `Begin ${place}` : `Enter ${place}`);
     this.main = this.screen('menu', el('h1', {}, 'COLD PERIMETER'),
-      el('p', { cls: 'lead' }, here.lead),
+      el('p', { cls: 'lead' }, here.lead), ...(mission ? [this.ways(mission)] : []),
       el('div', { cls: 'nav' }, this.playBtn, ...others.map((o) => this.btn(`Go to ${inside(o.title)}`, () => hooks.go(o.id))), this.btn('Controls', () => this.open('controls', 'main')), this.btn('Settings', () => this.open('settings', 'main'))),
       el('div', { cls: 'foot' }, track, this.status));
     this.pauseTitle = el('h2', {}, 'Paused'); this.pauseNote = el('p', { cls: 'lead', textContent: '' });
     this.resumeBtn = this.btn('Resume', () => hooks.resume());
-    this.pause = this.screen('menu', this.pauseTitle, this.pauseNote,
-      el('div', { cls: 'nav' }, this.resumeBtn, this.btn('Controls', () => this.open('controls', 'pause')), this.btn('Settings', () => this.open('settings', 'pause')), this.btn(`Leave ${place}`, () => hooks.quit())));
+    this.pause = this.screen('menu', this.pauseTitle, this.pauseNote, this.tasks,
+      el('div', { cls: 'nav' }, this.resumeBtn, this.btn('Controls', () => this.open('controls', 'pause')), this.btn('Settings', () => this.open('settings', 'pause')), this.btn(mission ? 'Leave the mission' : `Leave ${place}`, () => hooks.quit())));
+    this.againBtn = this.btn('Go in again', () => hooks.play());
+    this.over = this.screen('menu', el('h2', {}, 'The radar is dark'), el('p', { cls: 'lead' }, 'Over the pass the engines turn away. One by one, lamps come on in the valley.'), this.facts, el('div', { cls: 'nav' }, this.againBtn, this.btn('Back to the menu', () => hooks.quit())));
     this.settings = this.buildSettings(); this.controls = this.buildControls();
     this.fatal = el('div', { cls: 'screen block', hidden: true });
-    root.append(this.hud.root, this.black, this.main, this.pause, this.settings, this.controls, this.fatal);
+    root.append(this.hud.root, this.black, this.main, this.pause, this.over, this.settings, this.controls, this.fatal);
     this.show('main');
   }
 
   private btn(text: string, onclick: () => void): HTMLButtonElement { return el('button', { type: 'button', onclick }, text); }
   private screen(cls: string, ...kids: Kids): HTMLElement { return el('div', { cls: `screen ${cls}`, hidden: true }, el('div', { cls: 'col' }, ...kids)); }
 
-  show(what: 'main' | 'pause' | 'none'): void {
-    this.main.hidden = what !== 'main'; this.pause.hidden = what !== 'pause'; this.settings.hidden = this.controls.hidden = true; this.hud.root.hidden = what !== 'none';
-    if (what !== 'none') { this.from = what; (what === 'main' ? this.playBtn : this.resumeBtn).focus({ preventScroll: true }); }
+  /** Where he starts. The choice belongs to the player before anything else does. */
+  private ways(m: MissionFile): HTMLElement {
+    this.start = m.starts[0]!.id;
+    return el('fieldset', { cls: 'ways' }, el('legend', {}, 'Where he goes in'), ...m.starts.map((s, i) => el('label', {}, el('input', { type: 'radio', name: 'start', value: s.id, checked: !i, onchange: () => { this.start = s.id; } }), el('b', {}, s.title), el('span', {}, s.text))));
+  }
+  /** What is left to do, for the pause screen. */
+  objectives(list: readonly { text: string; done: boolean }[]): void { this.tasks.hidden = !list.length; this.tasks.replaceChildren(...list.map((o) => el('li', { cls: o.done ? 'done' : '' }, o.text, ...(o.done ? [', done'] : [])))); }
+  finished(r: Result): void {
+    const men = r.killed === 0 ? 'None' : r.killed === 1 ? 'One' : `${r.killed}`;
+    this.facts.replaceChildren(...([['Time', span(r.time)], ['Seen by the soldiers', r.seen ? 'Yes' : 'Never'], ['Alarm', r.alarm ? 'Sounded' : 'Never'], ['Men who will not go home', men]] as const).flatMap(([a, b]) => [el('dt', {}, a), el('dd', {}, b)])); this.show('over');
+  }
+
+  show(what: 'main' | 'pause' | 'over' | 'none'): void {
+    this.main.hidden = what !== 'main'; this.pause.hidden = what !== 'pause'; this.over.hidden = what !== 'over'; this.settings.hidden = this.controls.hidden = true; this.hud.root.hidden = what !== 'none';
+    if (what === 'over') this.againBtn.focus({ preventScroll: true }); else if (what !== 'none') { this.from = what; (what === 'main' ? this.playBtn : this.resumeBtn).focus({ preventScroll: true }); }
   }
   private open(what: 'settings' | 'controls', from: 'main' | 'pause'): void {
     this.from = from; this.main.hidden = this.pause.hidden = true; const p = what === 'settings' ? this.settings : this.controls; p.hidden = false; p.querySelector<HTMLElement>('input, button, select')?.focus({ preventScroll: true });
@@ -98,7 +120,7 @@ export class Ui {
       b.setAttribute('aria-label', `Change key for ${label}`); btns.set(a, b);
       rows.append(el('div', { cls: 'row' }, el('span', {}, label), b));
     }
-    rows.append(el('div', { cls: 'row' }, el('span', {}, 'Scope zoom'), el('span', { style: 'text-align:right;color:var(--dim)' } as never, 'Mouse wheel')));
+    rows.append(el('div', { cls: 'row' }, el('span', {}, 'Scope, binocular and map zoom'), el('span', { style: 'text-align:right;color:var(--dim)' } as never, 'Mouse wheel')));
     paint();
     const w = this.wide('Controls', rows, note);
     w.querySelector('.nav')!.append(this.btn('Restore defaults', () => { Object.assign(this.s.keys, defaultKeys); note.textContent = ''; paint(); this.save(); }));
@@ -112,13 +134,15 @@ export class Ui {
 class Hud {
   readonly root: HTMLElement;
   readonly alerts: Alerts;
+  readonly map: MapView;
+  private glass = el('div', { cls: 'glass', hidden: true }); private lens = ''; private zoomNote = el('p');
   private ammo = el('div', { cls: 'ammo' }); private body = el('div', { cls: 'body' }); private prompt = el('div', { cls: 'prompt' }); private hold = el('i'); private scope = el('div', { cls: 'scope', hidden: true });
   private last = { ammo: '', body: '', prompt: '' };
   private shown = { ammo: 3, body: 3 };
   private svg = '';
   private shadow = { x: 0, y: 0 };
 
-  constructor(private s: Settings) { this.alerts = new Alerts(s); this.root = el('div', { cls: 'hud', hidden: true }); this.root.append(this.scope, this.alerts.root, this.ammo, this.body, this.prompt); }
+  constructor(private s: Settings) { this.alerts = new Alerts(s); this.map = new MapView(s); this.root = el('div', { cls: 'hud', hidden: true }); this.root.append(this.scope, this.glass, this.map.root, this.alerts.root, this.ammo, this.body, this.prompt); }
   poke(): void { this.shown.ammo = this.shown.body = 3; }
 
   update(sim: Sim, dt: number, fovDeg: number, playing: boolean): void {
@@ -137,7 +161,21 @@ class Hud {
     const text = f ? f.label : t === 'ladder' ? 'Let go' : t === 'rappel' ? 'Unclip' : t === 'zip' ? 'Drop' : '', pk = f ? k.interact : k.hop, tap = f?.tap ?? '', pkey = text + pk + (f?.hold ?? 0) + tap;
     if (pkey !== this.last.prompt) { this.last.prompt = pkey; this.prompt.replaceChildren(...(text ? [el('kbd', {}, keyName(pk)), el('span', {}, f && f.hold > 0 ? `${tap ? `Tap: ${tap.toLowerCase()}. ` : ''}Hold: ${text.toLowerCase()}` : text), this.hold] : [])); }
     this.hold.style.width = `${sim.holdT * 100}%`;
-    this.drawScope(sim, fovDeg);
+    this.drawScope(sim, fovDeg); this.drawGlass(sim); this.map.update(sim, dt, sim.player.yaw);
+  }
+
+  /** Two old lenses, not quite in line. A ring closes while he makes sure of a man. */
+  private drawGlass(sim: Sim): void {
+    const on = sim.player.glass; this.glass.hidden = !on; if (!on) return;
+    const W = innerWidth, H = innerHeight, R = Math.min(H * 0.46, W * 0.3), cx = W / 2, cy = H / 2, o = R * 0.52, ring = Math.min(W, H) * 0.07, key = `${W},${H}`;
+    if (key !== this.lens) {
+      this.lens = key; const both = (r: number, fill: string): string => `<circle cx="${cx - o}" cy="${cy}" r="${r}" fill="${fill}"/><circle cx="${cx + o}" cy="${cy}" r="${r}" fill="${fill}"/>`;
+      this.glass.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><defs><filter id="gb" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="${(R * 0.022).toFixed(1)}"/></filter><mask id="gm"><rect width="${W}" height="${H}" fill="#fff"/><g filter="url(#gb)">${both(R, '#000')}</g></mask></defs>
+        <rect width="${W}" height="${H}" fill="#030405" mask="url(#gm)"/><g stroke="rgba(8,12,14,.75)" stroke-width="1.5"><path d="M${cx - 9} ${cy}h-13M${cx + 9} ${cy}h13M${cx} ${cy - 9}v-13M${cx} ${cy + 9}v13"/></g><circle class="sure" cx="${cx}" cy="${cy}" r="${ring}" pathLength="100" stroke-dasharray="0 100" transform="rotate(-90 ${cx} ${cy})"/></svg>`;
+      this.glass.append(this.zoomNote);
+    }
+    const s = sim.scout, note = `${s.zoom < 9.95 ? s.zoom.toFixed(1) : s.zoom.toFixed(0)}×${s.aim ? (s.sure >= 1 ? '  marked' : '') : ''}`; if (this.zoomNote.textContent !== note) this.zoomNote.textContent = note;
+    const c = this.glass.querySelector<SVGElement>('.sure'); if (c) { c.setAttribute('stroke-dasharray', `${(s.sure * 100).toFixed(1)} 100`); c.style.opacity = s.aim ? '1' : '0'; }
   }
 
   /** First focal plane: the marks keep their true size, so one small mark is always one mil. */

@@ -1,6 +1,7 @@
 import '@fontsource/saira-condensed/500.css';
 import '@fontsource/saira-condensed/600.css';
 import '@fontsource/ibm-plex-mono/400.css';
+import '@fontsource/coming-soon/400.css';
 import './ui/style.css';
 import { Game } from './game';
 

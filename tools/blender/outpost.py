@@ -202,7 +202,6 @@ def barracks():
         for sz in (-1, 1): board(P, (sx * (hx + .03), .05, sz * (hz - .06)), (sx * (hx + .03), y(0, sz * hz) - .02, sz * (hz - .06)), .15, .05, (sx, 0, 0), tint(.66)); board(P, (sx * (hx - .04), .05, sz * (hz + .03)), (sx * (hx - .04), y(0, sz * hz) - .02, sz * (hz + .03)), .19, .05, (0, 0, sz), tint(.66))
     for h_, z, s in ((N[0], -hz, 1), (S[0], hz, -1)): opening(P, 'x', z, z + s * T, h_, tint(.7), False)
     opening(P, 'x', hz, hz - T, S[1], tint(.7)); opening(P, 'z', hx, hx - T, E[0], tint(.7))
-    leaf(P, 'x', -hz - .02, -1, N[0][0], -1, (1.06, 2.08)); leaf(P, 'x', hz + .02, 1, S[0][1], 1, (1.06, 2.08))
     for u, w in ((S[1][0], -1), (S[1][1], 1)): leaf(P, 'x', hz + .02, 1, u + w * .08, w, (.54, .92), y0=1.04)
     for u, w in ((E[0][0], -1), (E[0][1], 1)): leaf(P, 'z', hx + .02, 1, u + w * .08, w, (.54, .92), y0=1.04)
     for x0, z0, w, d in ((0, -hz + .02, 2 * hx + .1, .24), (0, hz - .02, 2 * hx + .1, .24), (-hx + .02, 0, .24, 2 * hz), (hx - .02, 0, .24, 2 * hz)): box(P, x0, -.2, z0, w, .29, d, 'concrete', (.62, .61, .58), .02)
@@ -225,6 +224,10 @@ def barracks():
         for i in range(n):
             for j in range(7): fs.append([i * 8 + j, (i + 1) * 8 + j, (i + 1) * 8 + j + 1, i * 8 + j + 1])
         P.add(vs, fs, [[(vs[k].z, vs[k].y) for k in f] for f in fs], c, m); P.add(vs, [f[::-1] for f in fs], [[(vs[k].z, vs[k].y) for k in f[::-1]] for f in fs], shade(c, .6), m)
+
+def door():
+    """A plank door by itself. Hinge at the origin, reaching to +x, its planks on the +z side. The hut has none of its own, so a level can hang them open or shut."""
+    P = Piece('leaf'); leaf(P, 'x', -.055, 1, 0, 1, (1.05, 2.08), y0=0.)
 
 def watchroom():
     P = Piece('watchroom'); hx, hz, h = 3.5, 3., 2.75; y = lambda x, z: h + .12 - z * TAN; S, W, E = [WIN(.5, 1.6)], [DOOR(1.6)], [WIN(0)]; wall, inner = (.92, .90, .84), (.80, .82, .78)
@@ -484,7 +487,7 @@ def gate():
     for i in range(10): a, b = -.1 + .42 * i, -.1 + .42 * (i + 1); rod(P, (a, .99, 0), (b, .99, 0), .052 - .0018 * i, 'metal' if i % 2 else 'steel', (.95, .20, .12) if i % 2 else (.62, .60, .55), 10, .052 - .0018 * (i + 1))
     box(P, 0, -.1, .06, .20, 1.24, .12, 'metal', (.52, .55, .50), .012); box(P, -.45, .82, 0, .36, .34, .28, 'concrete', (.66, .66, .62), .03); rod(P, (-.6, .99, 0), (0, .99, 0), .045, 'steel', (.2, .2, .2), 10); rod(P, (0, .99, -.09), (0, .99, .15), .03, 'steel', (.24, .24, .24), 10); rod(P, (4.02, 0, 0), (4.02, .93, 0), .022, 'steel', (.3, .3, .3), 8); tube(P, [(3.96, .99, 0), (3.96, .92, .06), (4.08, .92, .06), (4.08, .99, 0)], .010, 'steel', (.3, .3, .3), 6); snow(P, -.65, 4.1, -.16, .16, .05, .035, .35, .8, 7., .7, .002)
 
-barracks(); watchroom(); shed(); truck(); tower(); bags(); tblock(); crate(); logs('logs', (2.0, 1.6, 1.1), 4.6, 'x'); logs('logs_low', (1.8, 1.3), 4.4, 'z'); barrel(); bench(); generator(); post(); fence(); bunk('bunk', True); bunk('bunk_bare', False); furniture(); gate()
+barracks(); door(); watchroom(); shed(); truck(); tower(); bags(); tblock(); crate(); logs('logs', (2.0, 1.6, 1.1), 4.6, 'x'); logs('logs_low', (1.8, 1.3), 4.4, 'z'); barrel(); bench(); generator(); post(); fence(); bunk('bunk', True); bunk('bunk_bare', False); furniture(); gate()
 
 # ---- Corner shade, normals, and a compact file ----
 RAYS = []

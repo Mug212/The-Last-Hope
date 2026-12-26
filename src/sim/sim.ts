@@ -10,8 +10,10 @@ import { tuning } from '../config/tuning';
 import { Foliage, type Fir } from './foliage';
 import { Lights, type Daylight, type LampSpec, type Roof } from './lamps';
 import { clamp, copy, set, v3, type V3 } from './math';
+import { Mission, type MissionSpec, type StartSpec } from './mission';
 import { Physics } from './physics';
 import { Player, type Ladder, type Rappel, type Zipline } from './player';
+import { guardTargets, Scout, type Target } from './scout';
 import { Targets, type TargetSpec } from './targets';
 import { Tracks } from './tracks';
 import { HitVolumes, newVolume, type HitVolume } from './volumes';
@@ -20,21 +22,25 @@ import { PLAYER, type Command, type SimEvents, type StaticWorld } from './world'
 const noNav: Nav = { path: () => null, snap: () => false, slide: (from, _, out) => { copy(out, from); } };
 
 export interface UsePoint {
-  id: string; kind: 'ladderUp' | 'ladderDown' | 'zip' | 'rappel' | 'resupply' | 'resetTargets' | 'knife' | 'tie' | 'body' | 'drop';
+  id: string; kind: 'ladderUp' | 'ladderDown' | 'zip' | 'rappel' | 'resupply' | 'resetTargets' | 'knife' | 'tie' | 'body' | 'drop' | 'act';
   pos: V3; radius: number; label: string;
   /** Seconds the key must be held. 0 acts at once. */
   hold: number;
   /** What a short press does when holding does something else. */
   tap?: string;
   ref?: Ladder | Zipline | Rappel | Guard;
+  /** For `act`: whether it can be used now, and what happens. `alt` makes a press do what a tap would. */
+  live?: () => boolean; act?: () => void; tapAct?: () => void; alt?: boolean;
 }
 
 export interface SimLevel {
   spawn: V3; spawnYaw: number; wind: V3;
   ladders: Ladder[]; ziplines: Zipline[]; rappels: Rappel[]; targets: TargetSpec[];
   uses: UsePoint[];
+  /** Snow that boots and wheels have already packed. */
+  trodden?: (x: number, z: number) => boolean;
   lamps: LampSpec[]; roofs: Roof[]; day: Daylight;
-  guards: GuardSpec[]; alarms: V3[]; hides: { id: string; pos: V3; label: string }[]; chatter: string[][]; kit: Kit | null; firs: Fir[];
+  guards: GuardSpec[]; alarms: V3[]; hides: { id: string; pos: V3; label: string }[]; chatter: string[][]; kit: Kit | null; firs: Fir[]; mission: MissionSpec | null;
 }
 const TAP = 0.22;
 
@@ -50,6 +56,8 @@ export class Sim {
   readonly lights: Lights;
   readonly tracks: Tracks;
   readonly guards: Guards;
+  readonly mission: Mission | null;
+  readonly scout: Scout;
   tick = 0;
   /** Nearest thing `F` would use, and progress 0..1 while held. */
   focus: UsePoint | null = null;
@@ -74,9 +82,13 @@ export class Sim {
     this.targets = new Targets(this.bus, this.volumes, physics);
     for (const t of level.targets) this.targets.add(t);
     this.lights = new Lights(world, this.bus, this.volumes, level.lamps, level.roofs, level.day);
-    this.tracks = new Tracks(this.bus, () => this.tick * TICK);
-    this.guards = new Guards({ world, nav: nav ?? noNav, bus: this.bus, rng: this.rng, bullets: this.bullets, volumes: this.volumes, player: this.player, lights: this.lights, tracks: this.tracks, leaves: new Foliage(level.firs) }, level.guards, level.alarms);
+    this.tracks = new Tracks(this.bus, () => this.tick * TICK, level.trodden);
+    const leaves = new Foliage(level.firs);
+    this.guards = new Guards({ world, nav: nav ?? noNav, bus: this.bus, rng: this.rng, bullets: this.bullets, volumes: this.volumes, player: this.player, lights: this.lights, tracks: this.tracks, leaves }, level.guards, level.alarms);
     this.guards.talk = level.chatter;
+    this.mission = level.mission ? new Mission(level.mission, { bus: this.bus, physics, world, volumes: this.volumes, leaves, lights: this.lights, player: this.player, guards: this.guards, take: (id) => this.arms.take(id) }) : null;
+    this.scout = new Scout(this.player, world, this.bus, level.mission?.bounds ?? null); if (this.mission) { this.mission.body = () => this.body; this.uses.push(...this.mission.points); }
+    this.uses.push(...level.uses);
     for (const g of this.guards.list) this.points.push({
       knife: { id: `${g.spec.id}-knife`, kind: 'knife', pos: g.pos, radius: tuning.guard.knifeReach, label: 'Knife', hold: 0, ref: g },
       tie: { id: `${g.spec.id}-tie`, kind: 'tie', pos: g.pos, radius: 1.7, label: 'Tie his hands', hold: tuning.guard.tieTime, ref: g },
@@ -91,14 +103,20 @@ export class Sim {
     physics.step();
   }
 
-  respawn(): void {
-    this.player.spawn(this.level.spawn, this.level.spawnYaw);
+  private readonly uses: UsePoint[] = [];
+  private targetList: Target[] = [];
+  private seen = (): readonly Target[] => { guardTargets(this.guards, this.targetList); this.mission?.targets(this.targetList); return this.targetList; };
+
+  /** `start` picks a way into the mission. Left out, the last one is used again. */
+  respawn(start?: StartSpec): void {
+    const m = this.mission, from = start ?? m?.start; this.player.spawn(from?.p ?? this.level.spawn, from?.yaw ?? this.level.spawnYaw);
     this.arms.reset(); this.bullets.clear(); this.focus = null; this.holdT = 0;
-    this.lights.reset(); this.tracks.clear(); this.guards.reset(); this.hasRadio = false; this.ended = null; this.body = null; this.placeBoxes();
+    this.lights.reset(); this.tracks.clear(); this.guards.reset(); this.hasRadio = false; this.ended = null; this.body = null; this.placeBoxes(); m?.reset(start); this.scout.reset(this.player.pos);
   }
 
   step(cmd: Command): void {
     if (this.body) { if (cmd.slot) cmd.slot = 0; if (this.arms.current.def.id !== 'sable') cmd.slot = this.arms.guns.sable.owned ? 2 : 0; }
+    this.scout.hands(cmd, this.mission !== null, this.mission?.terminal ?? false); this.mission?.before(TICK);
     this.arms.look(cmd);
     this.player.step(cmd, TICK); this.placeBoxes();
     this.interact(cmd); this.carry();
@@ -107,6 +125,7 @@ export class Sim {
     this.physics.step();
     this.bullets.step(TICK);
     this.guards.step(TICK);
+    this.mission?.after(TICK, this.tick); this.scout.step(TICK, this.mission?.clock ?? this.tick * TICK, this.seen);
     this.tick++;
   }
 
@@ -145,33 +164,33 @@ export class Sim {
 
   private interact(cmd: Command): void {
     const p = this.player;
-    if (p.traversal !== 'none' || p.dead || this.ended) { this.focus = null; this.holdT = 0; this.held = cmd.interact; return; }
+    if (p.traversal !== 'none' || p.dead || this.ended || p.glass || p.reading) { this.focus = null; this.holdT = 0; this.held = cmd.interact; return; }
     let best: UsePoint | null = null, bestScore = Infinity;
     const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw);
     if (this.body) { // hands full
       const g = this.body, hide = this.level.hides.find((h) => Math.hypot(h.pos.x - g.pos.x, h.pos.z - g.pos.z) < 1.9 && Math.abs(h.pos.y - g.pos.y) < 1.5); this.dropPoint.label = hide ? hide.label : 'Let go'; this.focus = this.dropPoint; this.holdT = 0;
       if (cmd.interact && !this.held) this.letGo(); this.held = cmd.interact; return;
     }
-    const n = this.level.uses.length;
+    const n = this.uses.length;
     for (let i = 0; i < n + this.points.length; i++) {
-      const u = i < n ? this.level.uses[i]! : this.withGuard(this.guards.list[i - n]!, i - n); if (!u) continue;
+      const u = i < n ? this.uses[i]! : this.withGuard(this.guards.list[i - n]!, i - n); if (!u) continue;
       const dx = u.pos.x - p.pos.x, dy = u.pos.y - p.pos.y, dz = u.pos.z - p.pos.z;
       const d = Math.hypot(dx, dz);
       if (d > u.radius || Math.abs(dy) > 1.6) continue;
       const facing = d < 0.6 ? 1 : (dx * fx + dz * fz) / d;
-      if (facing < 0.1) continue;
+      if (facing < 0.1 || (u.live && !u.live())) continue;
       const score = d - facing;
       if (score < bestScore) { best = u; bestScore = score; }
     }
     if (best !== this.focus) this.holdT = 0;
     this.focus = best;
     const pressed = cmd.interact && !this.held;
-    if (best && best.hold === 0 && pressed) this.use(best);
+    if (best && best.hold === 0 && pressed) { if (best.alt) best.tapAct?.(); else this.use(best); }
     else if (best && best.hold > 0 && cmd.interact && (pressed || this.holdT > 0)) {
       if (pressed) this.pressT = 0; this.pressT += TICK; this.holdT += TICK / best.hold;
       if (this.holdT >= 1) { this.holdT = 0; this.use(best); }
     } else { // release to cancel, or a quick tap for the other choice
-      if (best?.tap && this.held && !cmd.interact && this.holdT > 0 && this.pressT < TAP) this.drag(best.ref as Guard);
+      if (best?.tap && this.held && !cmd.interact && this.holdT > 0 && this.pressT < TAP) { if (best.tapAct) best.tapAct(); else this.drag(best.ref as Guard); }
       this.holdT = 0;
     }
     this.held = cmd.interact;
@@ -189,6 +208,7 @@ export class Sim {
       case 'knife': { const g = u.ref as Guard; this.guards.kill(g, v3(-Math.sin(this.player.yaw), 0, -Math.cos(this.player.yaw)), 'knife'); this.bus.emit('noise', { pos: { ...g.pos }, radius: 2, cause: 'knife' }); break; }
       case 'tie': this.guards.tie(u.ref as Guard); break;
       case 'body': { const g = u.ref as Guard; if (g.searched) { this.drag(g); break; } g.searched = true; if (g.spec.radio) this.hasRadio = true; this.arms.take(g.spec.weapon); break; }
+      case 'act': u.act?.(); break;
       case 'drop': break;
     }
   }

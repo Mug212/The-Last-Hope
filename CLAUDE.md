@@ -13,10 +13,11 @@ Status and decisions live in `docs/PROGRESS.md`. Read it before starting work, a
 | `npm run build` / `npm run preview` | Type-check and bundle to `dist/`, then serve it |
 | `npm test` | Headless Vitest: sim, ballistics, player, guards, level validation |
 | `npm run smoke` | Playwright: boot, play, pause, blocked storage/audio, context loss, console errors |
-| `npm run shots -- name…` | Screenshots into `shots/`. Names with `o_` are the outpost. **Open them and look** after visual work |
-| `npm run perf -- low` | Boot, frame, guard and memory cost. `low`, `medium` or `high` |
+| `npm run validate` | Checks every mission file: ways in, cameras, truck, objectives. Run it after `npm run nav` |
+| `npm run shots -- name…` | Screenshots into `shots/`. Names with `o_` are the outpost, `m_` COLD OPEN. At most eight at a time. **Open them and look** after visual work |
+| `npm run perf -- low cold_open` | Boot, frame, guard and memory cost. `low`, `medium` or `high`, then a place |
 | `npm run nav` | Bakes walkable ground. Run it after moving anything solid |
-| `python tools/levels/outpost.py missions/outpost/level.json` | Writes the outpost's level file. Never edit that file by hand |
+| `python tools/levels/outpost.py missions/outpost/level.json` | Writes the outpost's level file. `cold_open.py` does the same for COLD OPEN. Never edit that file by hand |
 
 ## Architecture rules
 

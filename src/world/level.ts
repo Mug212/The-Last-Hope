@@ -1,8 +1,9 @@
-import { BoxGeometry, BufferAttribute, BufferGeometry, CylinderGeometry, Euler, IcosahedronGeometry, Matrix4, Quaternion, Vector3 } from 'three';
+import { BoxGeometry, BufferAttribute, BufferGeometry, CylinderGeometry, Euler, SphereGeometry, IcosahedronGeometry, Matrix4, Quaternion, Vector3 } from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { DEG, set, v3, type V3 } from '../sim/math';
 import { Physics } from '../sim/physics';
 import { Sim, type SimLevel, type UsePoint } from '../sim/sim';
+import type { MissionSpec } from '../sim/mission';
 import type { Surface } from '../sim/surfaces';
 import type { Acoustic } from '../sim/world';
 import { BvhWorld } from './bvh';
@@ -33,9 +34,10 @@ export interface BuiltLevel {
 const up = (p: [number, number, number]): V3 => v3(p[0], p[1], p[2]);
 
 /** Box and cylinder UVs in metres, so one grid texture reads as scale everywhere. */
-function metreUv(g: BufferGeometry, d: number[], cyl: boolean): void {
+function metreUv(g: BufferGeometry, d: number[], cyl: boolean, dome = false): void {
   const uv = g.getAttribute('uv') as BufferAttribute, n = g.getAttribute('normal') as BufferAttribute;
   for (let i = 0; i < uv.count; i++) {
+    if (dome) { uv.setXY(i, uv.getX(i) * d[0]! * Math.PI, uv.getY(i) * d[1]! * 1.57); continue; }
     const ax = Math.abs(n.getX(i)), ay = Math.abs(n.getY(i));
     if (cyl) { if (ay < 0.5) uv.setXY(i, uv.getX(i) * d[0]! * Math.PI, uv.getY(i) * d[1]!); else uv.setXY(i, uv.getX(i) * d[0]!, uv.getY(i) * d[0]!); continue; }
     const w = ax > 0.5 ? d[2]! : d[0]!, h = ay > 0.5 ? d[2]! : d[1]!;
@@ -68,8 +70,8 @@ export function buildLevel(raw: unknown, seed = 1, nav?: (solid: BufferGeometry,
 
   solids.forEach((s, i) => {
     const cyl = s.s === 'cyl', h = s.d[1]!;
-    const g: BufferGeometry = cyl ? new CylinderGeometry(s.d[0]! / 2, s.d[0]! / 2, h, 14) : new BoxGeometry(s.d[0], h, (s.d as number[])[2]);
-    metreUv(g, s.d as number[], cyl);
+    const dome = s.s === 'dome', g: BufferGeometry = dome ? new SphereGeometry(s.d[0]! / 2, 28, 10, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, h / (s.d[0]! / 2), 1).translate(0, -h / 2, 0) : cyl ? new CylinderGeometry(s.d[0]! / 2, s.d[0]! / 2, h, 14) : new BoxGeometry(s.d[0], h, (s.d as number[])[2]);
+    metreUv(g, s.d as number[], cyl, dome);
     q.setFromEuler(e.set((s.rx ?? 0) * DEG, (s.r ?? 0) * DEG, (s.rz ?? 0) * DEG, 'YXZ'));
     g.applyMatrix4(m.compose(pos.set(s.p[0], s.p[1] + h / 2, s.p[2]), q, one));
     g.setAttribute('solid', new BufferAttribute(new Float32Array(g.getAttribute('position').count).fill(i), 1));
@@ -77,8 +79,9 @@ export function buildLevel(raw: unknown, seed = 1, nav?: (solid: BufferGeometry,
     all.push(g);
     if (s.seen !== false) (bySurface.get(s.m) ?? bySurface.set(s.m, []).get(s.m)!).push(g);
     const c = v3(s.p[0], s.p[1] + h / 2, s.p[2]);
-    if (cyl) phys.addCylinder(c, s.d[0]! / 2, h / 2);
-    else phys.addLargeBox(c, v3(s.d[0]! / 2, h / 2, (s.d as number[])[2]! / 2), { x: q.x, y: q.y, z: q.z, w: q.w });
+    if (dome) phys.addMesh(new Float32Array(g.getAttribute('position').array), new Uint32Array(g.index!.array));
+    else if (cyl) phys.addCylinder(c, s.d[0]! / 2, h / 2);
+    else { const body = phys.addLargeBox(c, v3(s.d[0]! / 2, h / 2, (s.d as number[])[2]! / 2), { x: q.x, y: q.y, z: q.z, w: q.w }); if (s.cut) phys.numbered.set(i, body); }
   });
 
   const terrain = file.terrain ? new Terrain(file.terrain) : null;
@@ -109,7 +112,19 @@ export function buildLevel(raw: unknown, seed = 1, nav?: (solid: BufferGeometry,
     const n = g.getAttribute('position').count; g.setAttribute('uv', new BufferAttribute(new Float32Array(n * 2), 2)); g.setAttribute('solid', new BufferAttribute(new Float32Array(n).fill(isWood(r.kind) ? trunk : stone), 1)); all.push(g);
     phys.addMesh(new Float32Array(g.getAttribute('position').array), new Uint32Array(g.index!.array));
   }
-  const solid = mergeGeometries(all), walk = nav?.(solid, file) ?? null, world = new BvhWorld(solid, surfaceOf);
+  for (const [kind, x, y, z, yaw, scale] of (file.stones ?? []) as [number, number, number, number, number, number][]) rocks.push({ kind, x, y, z, yaw, scale }); // a cairn: its solid is in the level file
+  // Last come places nobody walks, which are not really there, and doors, which guards walk through
+  const slab = (x: number, y: number, z: number, w: number, h: number, d: number, r: number, m_: Surface): number => {
+    const n = surfaceOf.length, g = new BoxGeometry(w, h, d).rotateY(r * DEG).translate(x, y + h / 2, z); g.setAttribute('solid', new BufferAttribute(new Float32Array(24).fill(n), 1)); surfaceOf.push(m_); all.push(g); return n;
+  };
+  const blocks = (file.blocks ?? []).map(([x, z, w, d, r]) => slab(x, terrain?.height(x, z) ?? 0, z, w, 2, d, r, 'metal')), before = all.length, doorSolid = new Map<string, number>();
+  for (const d of file.doors ?? []) {
+    const thick = d.gate ? 0.12 : 0.07, tall = d.gate ? 0.14 : d.h, y = d.p[1] + (d.gate ? d.h : 0), n = slab(d.p[0], y, d.p[2], d.w, tall, thick, d.r, d.m); doorSolid.set(d.id, n);
+    phys.numbered.set(n, phys.addBox(v3(d.p[0], y + tall / 2, d.p[2]), v3(d.w / 2, tall / 2, thick / 2), { x: 0, y: Math.sin((d.r * DEG) / 2), z: 0, w: Math.cos((d.r * DEG) / 2) }));
+  }
+  const solid = mergeGeometries(all); let walk: Nav | null = null;
+  if (nav) { if (before === all.length) walk = nav(solid, file); else { const open = new BufferGeometry(); for (const k of ['position', 'solid']) open.setAttribute(k, solid.getAttribute(k)); let count = 0; for (let i = 0; i < before; i++) count += all[i]!.index!.count; open.setIndex(new BufferAttribute((solid.index!.array as Uint32Array).slice(0, count), 1)); walk = nav(open, file); } }
+  const world = new BvhWorld(solid, surfaceOf); for (const b of blocks) world.gone(b, true);
 
   // Snow lies on tops that see the sky
   const hit = newHit();
@@ -125,8 +140,10 @@ export function buildLevel(raw: unknown, seed = 1, nav?: (solid: BufferGeometry,
   const visual = new Map<Surface, BufferGeometry>();
   for (const [k, list] of bySurface) visual.set(k, mergeGeometries(list));
 
-  const paths = walk ? (file.guards ?? []).flatMap((g) => (g.route.length < 2 ? [] : g.route.map((s, i) => { const a = up(s.p), b = up(g.route[(i + 1) % g.route.length]!.p), way = a.y < 1 && b.y < 1 ? walk.path(a, b) : null; return way ? [a, ...way] : []; }))) : [];
-  const sim = new Sim(phys, world, toSimLevel(file, trees), seed, walk);
+  const paths = walk ? (file.guards ?? []).flatMap((g) => (g.route.length < 2 ? [] : g.route.map((s, i) => { const a = up(s.p), b = up(g.route[(i + 1) % g.route.length]!.p), low = (p: V3): boolean => Math.abs(p.y - (terrain?.height(p.x, p.z) ?? 0)) < 1, way = low(a) && low(b) ? walk.path(a, b) : null; return way ? [a, ...way] : []; }))) : [];
+  const packed = new Set<number>(), cellOf = (x: number, z: number): number => Math.round(x) * 8192 + Math.round(z);
+  for (const p of [...paths, ...(file.ruts ?? []).map((r) => r.map(([x, z]) => v3(x, 0, z)))]) for (let i = 1; i < p.length; i++) { const a = p[i - 1]!, b = p[i]!, n = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) * 2) || 1; for (let k = 0; k <= n; k++) for (const [u, v] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]] as const) packed.add(cellOf(a.x + ((b.x - a.x) * k) / n + u, a.z + ((b.z - a.z) * k) / n + v)); }
+  const sim = new Sim(phys, world, { ...toSimLevel(file, trees, solids, doorSolid), trodden: (x, z) => packed.has(cellOf(x, z)) }, seed, walk);
   return {
     file, sim, visual, terrain, ground, trees, rocks, paths, solid,
     acousticAt: (p) => {
@@ -141,7 +158,19 @@ export function buildLevel(raw: unknown, seed = 1, nav?: (solid: BufferGeometry,
 /** Height of each young fir's picture at scale 1, from the bake in tools/blender/trees.py. */
 const FIR = [12.136, 11.726, 9.998];
 
-function toSimLevel(f: LevelFile, trees: Tree[]): SimLevel {
+function toMission(f: LevelFile, solids: SolidSpec[], doorSolid: Map<string, number>): MissionSpec | null {
+  const m = f.mission; if (!m) return null;
+  return {
+    starts: m.starts.map((s) => ({ ...s, p: up(s.p), yaw: s.yaw * DEG })), objectives: m.objectives, copy: m.copy, bounds: m.bounds, desk: m.desk ? up(m.desk) : null, exit: { at: up(m.exit.p), radius: m.exit.radius, text: m.exit.text, early: m.exit.early },
+    doors: (f.doors ?? []).map((d) => ({ id: d.id, name: d.name, at: up(d.p), yaw: d.r * DEG, w: d.w, h: d.h, solid: doorSolid.get(d.id)!, lock: d.lock ?? '', gate: !!d.gate, hinge: d.hinge ?? 1, bar: !!d.bar })),
+    wire: solids.flatMap((s, i) => (s.cut ? [{ solid: i, at: up(s.p), yaw: (s.r ?? 0) * DEG, w: s.d[0]!, h: s.d[1]! }] : [])),
+    cameras: m.cameras.map((c) => ({ id: c.id, name: c.name, at: up(c.p), yaw: c.r * DEG, sweep: c.sweep * DEG, period: c.period, range: c.range })),
+    devices: m.devices.map((d) => ({ id: d.id, kind: d.kind, at: up(d.p), yaw: (d.r ?? 0) * DEG, hold: d.hold, label: d.label, gives: d.gives })),
+    truck: m.truck ? { ...m.truck, way: m.truck.way.map(up), stops: m.truck.stops.map((s) => ({ at: s.at, wait: s.wait, say: s.say ?? '', gate: s.gate ?? '' })) } : null,
+  };
+}
+
+function toSimLevel(f: LevelFile, trees: Tree[], solids: SolidSpec[], doorSolid: Map<string, number>): SimLevel {
   const uses: UsePoint[] = f.uses.map((u) => ({ id: u.id, kind: u.kind, pos: up(u.p), radius: 1.9, label: u.label, hold: u.hold }));
   const fwd = (r: number, k: number): [number, number] => [-Math.sin(r * DEG) * k, -Math.cos(r * DEG) * k];
   const ladders = f.ladders.map((l) => ({ id: l.id, base: up(l.p), yaw: l.r * DEG, height: l.h }));
@@ -155,8 +184,8 @@ function toSimLevel(f: LevelFile, trees: Tree[]): SimLevel {
   const rappels = f.rappels.map((r) => ({ id: r.id, top: up(r.p), yaw: r.r * DEG, height: r.h }));
   for (const r of rappels) uses.push({ id: r.id, kind: 'rappel', pos: { ...r.top }, radius: 1.8, label: 'Clip on and rappel', hold: 0, ref: r });
   return { spawn: up(f.spawn), spawnYaw: f.spawnYaw * DEG, wind: up(f.wind), ladders, ziplines, rappels, targets: f.targets, uses,
-    lamps: f.lamps.map((l) => ({ p: up(l.p), range: l.range, fire: l.fire })), roofs: (f.covers ?? []).map((c) => ({ min: up(c.min), max: up(c.max), sky: c.sky })), day: daylight(f.day?.sky, f.day?.sun, SUN_DIR),
+    lamps: f.lamps.map((l) => ({ p: up(l.p), range: l.range, fire: l.fire, circuit: l.circuit })), roofs: (f.covers ?? []).map((c) => ({ min: up(c.min), max: up(c.max), sky: c.sky })), day: daylight(f.day?.sky, f.day?.sun, SUN_DIR),
     guards: (f.guards ?? []).map((g) => ({ ...g, route: g.route.map((s) => ({ p: up(s.p), yaw: s.yaw === undefined ? null : s.yaw * DEG, wait: s.wait, do: s.do, bed: s.bed ? up(s.bed) : null })) })),
-    alarms: (f.alarms ?? []).map(up), hides: (f.hides ?? []).map((h) => ({ id: h.id, pos: up(h.p), label: h.label })), chatter: f.chatter ?? [], kit: f.kit ?? null,
+    alarms: (f.alarms ?? []).map(up), hides: (f.hides ?? []).map((h) => ({ id: h.id, pos: up(h.p), label: h.label })), chatter: f.chatter ?? [], kit: f.kit ?? null, mission: toMission(f, solids, doorSolid),
     firs: f.nav ? trees.filter((t) => t.kind < 3 && t.x > f.nav![0] - 60 && t.x < f.nav![2] + 60 && t.z > f.nav![1] - 60 && t.z < f.nav![3] + 60).map((t) => ({ x: t.x, y: t.y, z: t.z, kind: t.kind, h: t.scale * FIR[t.kind]! })) : [] };
 }

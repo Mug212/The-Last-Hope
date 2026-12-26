@@ -8,7 +8,7 @@ export function expose(g: Game): void {
     game: g,
     get state() { return g.state.current; },
     /** Start without a pointer lock, for automated runs. */
-    async play() { g.needsLock = false; document.querySelector<HTMLButtonElement>('.nav button')!.click(); while (g.state.current !== 'PLAYING') await new Promise((r) => setTimeout(r, 20)); },
+    async play() { g.needsLock = false; document.querySelector<HTMLButtonElement>('.nav button')!.click(); if (g.state.current === 'PAUSED') await g.resume(); while (g.state.current !== 'PLAYING') await new Promise((r) => setTimeout(r, 20)); },
     act: (a: Action, on: boolean) => g.input.act(a, on),
     look: (yaw: number, pitch: number) => { g.level.sim.player.yaw = yaw; g.level.sim.player.pitch = pitch; },
     teleport: (x: number, y: number, z: number, yaw = 0, pitch = 0) => { const p = g.level.sim.player; p.spawn({ x, y, z }, yaw); p.pitch = pitch; },

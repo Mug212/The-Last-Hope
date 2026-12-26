@@ -7,3 +7,4 @@ shots/
 .env*
 assets/source/
 tools/_t/
+__pycache__/
