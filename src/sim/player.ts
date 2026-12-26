@@ -48,6 +48,10 @@ export class Player {
   dragging = false;
   /** Binoculars at his eyes, or a map in his hands. */
   glass = false; reading = false;
+  /** Kneeling over the drone's screen. */
+  flying = false;
+  /** Steps taken, so that the picture can move with his feet. */
+  steps = 0;
   /** 0..1, the shawl drawn over him while he lies still. */
   shawl = 0;
 
@@ -77,7 +81,7 @@ export class Player {
     this.eye = this.prevEye = tuning.body.eyeStand;
     this.lean = this.prevLean = this.dip = this.prevDip = this.third = this.prevThird = 0;
     this.health = tuning.body.health; this.syringes = tuning.body.syringes; this.healing = -1;
-    this.stamina = tuning.move.stamina; this.dead = false; this.dragging = this.glass = this.reading = false; this.seat = null; this.shawl = 0; this.running = false; this.tired = false;
+    this.stamina = tuning.move.stamina; this.dead = false; this.dragging = this.glass = this.reading = this.flying = false; this.seat = null; this.shawl = 0; this.running = false; this.tired = false;
     this.airPeak = p.y; this.lastGroundY = p.y; this.grounded = true;
     this.phys.setHeight(this.pos, tuning.body.stand);
     this.phys.place(this.pos);
@@ -100,7 +104,7 @@ export class Player {
   }
 
   /** Hands are full: no weapon use. */
-  get busy(): boolean { return this.traversal !== 'none' || this.healing >= 0 || this.dead || this.glass || this.reading; }
+  get busy(): boolean { return this.traversal !== 'none' || this.healing >= 0 || this.dead || this.glass || this.reading || this.flying; }
 
   step(cmd: Command, dt: number): void {
     copy(this.prevPos, this.pos);
@@ -248,7 +252,7 @@ export class Player {
     this.strideDist += moved;
     if (this.strideDist < g.stride) return;
     this.strideDist -= g.stride;
-    this.foot ^= 1;
+    this.foot ^= 1; this.steps++;
     this.bus.emit('step', { surface: this.surface, gait: this.gait, pos: { ...this.pos }, foot: this.foot });
     this.bus.emit('noise', { pos: { ...this.pos }, radius: this.noise, cause: 'step' });
   }

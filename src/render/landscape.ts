@@ -42,7 +42,7 @@ class Scatter {
 export class Landscape {
   private trees: Scatter[] = []; private stones: Scatter[] = []; private small: Scatter[] = [];
   private treeAt = new Float32Array(0); private order: Float32Array = new Float32Array(0);
-  private last = new Vector3(1e9, 0, 0); private lastReach = 0; private lastNear = 0; private sorted = new Vector3(1e9, 0, 0); private meadow: Meadow | null = null; private green: LandMap | null = null; private groves: Grove[] = []; private tick = 0; private view = new Frustum(); private pv = new Matrix4(); private ball = new Sphere();
+  private last = new Vector3(1e9, 0, 0); private lastReach = 0; private lastNear = 0; private sorted = new Vector3(1e9, 0, 0); private meadow: Meadow | null = null; private green: LandMap | null = null; private groves: Grove[] = []; private tick = 0; private aloft = false; private crowns: Mesh[] = []; private view = new Frustum(); private pv = new Matrix4(); private ball = new Sphere();
   private sky: Mesh; private far: WebGLRenderTarget | null = null; private caster = new Scene(); private quality: Quality = 'medium'; private wantD = 40;
   constructor(private scene: Scene, private level: BuiltLevel, private a: Assets, private reach: Reach, private low: boolean, grade: Quality) {
     this.sky = this.buildSky(); this.buildMountains(); this.buildGround(); if (this.green) this.meadow = new Meadow(scene, this.green, grade); this.buildForest(); this.buildStones(); this.buildSmall();
@@ -243,7 +243,27 @@ export class Landscape {
       fragmentShader: 'uniform sampler2D tC; varying vec2 vA, vB; varying float vMix; void main(){ if (texture2D(tC, vMix > .5 ? vB : vA).a < .4) discard; gl_FragColor = vec4(1.); }',
     });
     far.customDepthMaterial = depth; const c = new Mesh(g, depth); c.frustumCulled = false; this.caster.add(c);
-    return { g, at: at.slice(), kind: kind.slice(), order: Uint32Array.from({ length: T.length }, (_, i) => i), dist: new Float32Array(T.length) };
+    this.crowns.push(this.crown(g, first)); return { g, at: at.slice(), kind: kind.slice(), order: Uint32Array.from({ length: T.length }, (_, i) => i), dist: new Float32Array(T.length) };
+  }
+  /** Every tree as it looks from above, for the drone: a rough cone or dome with branches painted by noise. Shares the places of the pictures. */
+  private crown(from: InstancedBufferGeometry, first: number): Mesh {
+    const seg = this.low ? 7 : 9, rings = [0, 0.5, 1], pos: number[] = [], nor: number[] = [], idx: number[] = [];
+    if (first) for (const [cx, cy, cz, r] of [[0, 0.5, 0, 0.62], [0.52, 0.2, 0.1, 0.5], [-0.3, 0.16, 0.5, 0.52], [-0.45, 0.24, -0.32, 0.5], [0.2, 0.12, -0.56, 0.46]] as const) { // a crown is several rounded masses of leaves, not one ball
+      const n0 = pos.length / 3, S = 7; for (const f of [0, 0.62, 1.15]) for (let i = 0; i < S; i++) { const a = ((i + f) / S) * Math.PI * 2, c = Math.cos(f), k = 0.86 + 0.28 * Math.abs(Math.sin(i * 4.7 + cx * 9 + f * 3)); pos.push(cx + Math.cos(a) * c * r * k, Math.min(1, cy + Math.sin(f) * r * 0.85 * k), cz + Math.sin(a) * c * r * k); nor.push(Math.cos(a) * c, Math.sin(f), Math.sin(a) * c); }
+      for (let j = 0; j < 2; j++) for (let i = 0; i < S; i++) { const p = n0 + j * S + i, q = n0 + j * S + ((i + 1) % S); idx.push(p, p + S, q, q, p + S, q + S); } for (let i = 1; i < S - 1; i++) idx.push(n0 + 2 * S, n0 + 2 * S + i + 1, n0 + 2 * S + i);
+    } else rings.forEach((t, j) => { for (let i = 0; i <= seg; i++) { const a = (i / seg) * Math.PI * 2; pos.push(Math.cos(a), t, Math.sin(a)); if (j && i) { const n = seg + 1, c = j * n + i; idx.push(c - n - 1, c - 1, c, c - n - 1, c, c - n); } } });
+    const g = new InstancedBufferGeometry(); g.setIndex(idx); g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3)); g.setAttribute('normal', new BufferAttribute(new Float32Array(first ? nor : pos), 3)); g.setAttribute('at', from.getAttribute('at')); g.setAttribute('kind', from.getAttribute('kind')); g.instanceCount = Math.min(from.instanceCount, this.low ? 2600 : 7000);
+    const form = first ? 'kind.x < .5 ? vec2(.33, .32) : kind.x < 1.5 ? vec2(.115, .12) : vec2(.36, .30)' : 'kind.x < 2.5 ? vec2(.21, .04) : vec2(.155, .22)';
+    const m = dress(new MeshStandardMaterial({ roughness: 1, side: DoubleSide }), {
+      key: `crown-${first}`, vhead: 'attribute vec4 at; attribute vec3 kind; uniform float treeD; uniform vec3 eye; varying vec3 vC; varying vec2 vR; varying float vT;',
+      place: `vec2 f_ = ${form}; float t_ = position.y, r_ = ${first ? '1.' : 'pow(1. - t_, .8)'} * f_.x * at.w; r_ *= .85 + .3 * fract(kind.z * 7. + position.x * 1.7 + position.z * 2.3); vec2 q_ = mat2(cos(kind.y), sin(kind.y), -sin(kind.y), cos(kind.y)) * position.xz; transformed = at.xyz + vec3(q_.x * r_, at.w * (f_.y + (1. - f_.y) * t_), q_.y * r_); vC = vec3(${first ? 'mat2(cos(kind.y), sin(kind.y), -sin(kind.y), cos(kind.y)) * normal.xz' : 'position.xz'}, ${first ? 'normal.y' : 't_'}); vT = t_; vR = kind.yz; if (distance(at.xz, eye.xz) > treeD) transformed = vec3(0., -999., 0.);`,
+      head: 'varying vec3 vC; varying vec2 vR; varying float vT; vec3 cn;',
+      colour: this.a.summer && first ? `{ vec4 b = texture2D(tNoise, vW.xz / 2.3 + vW.y * .13), c = texture2D(tNoise, vW.zx / .83 + vW.y * .31), w = texture2D(tNoise, vW.xz / 41.); float k = b.a * .45 + c.g * .55; if (k < .36 + .16 * (1. - vC.z)) discard;
+        diffuseColor.rgb = mix(vec3(.010, .024, .006), mix(vec3(.070, .115, .026), vec3(.120, .135, .036), smoothstep(.3, .7, w.g)), smoothstep(.36, .72, k)) * (.35 + .8 * vT) * (.75 + .5 * vR.y); cn = normalize(vec3(vC.x, .25 + vC.z, vC.y) + (c.rgb - .5) * 1.5); }` : `{ vec2 d = normalize(vC.xy); float a = atan(d.y, d.x) / 6.2832 + vR.x, t = vC.z; vec4 n = texture2D(tNoise, vec2(floor(a * 64.) / 64. * 2. + vR.y, t * ${first ? '1.6' : '2.6'} + vR.y * 5.)), b = texture2D(tNoise, vW.xz / ${first ? '1.9' : '1.1'}); float k = n.a * .55 + b.b * .45; if (t < (k - .3) * .8) discard;
+        diffuseColor.rgb = ${this.a.summer ? (first ? 'mix(vec3(.030, .062, .012), vec3(.135, .200, .040), k)' : 'mix(vec3(.012, .030, .012), vec3(.062, .105, .030), k)') : 'mix(vec3(.03, .045, .035), vec3(.62, .66, .72), smoothstep(.42, .7, k) * .8)'} * (.55 + .6 * t) * (.8 + .4 * vR.y); cn = normalize(vec3(d.x, ${first ? '.35 + 1.6 * t' : '.75'}, d.y) + (b.rgb - .5) * 1.6); }`,
+      normal: 'normal = normalize((viewMatrix * vec4(cn, 0.)).xyz);', sun: 'farSun(vW + sunDir * 4., .0011)',
+    });
+    const mesh = new Mesh(g, m); mesh.frustumCulled = false; mesh.visible = false; mesh.renderOrder = 1; this.scene.add(mesh); return mesh;
   }
   /** Nearest pictures first: the wood in front then hides the wood behind before it is painted. */
   private sortGroves(eye: Vector3): void {
@@ -321,19 +341,19 @@ export class Landscape {
   restore(): void { this.far = null; }
 
   /** `inside` is 1 between walls: only a few trees show through a window. */
-  update(cam: PerspectiveCamera, baseFov: number, dt: number, inside = 0): void {
+  update(cam: PerspectiveCamera, baseFov: number, dt: number, inside = 0, flying = false): void {
     const L = LEVELS[this.quality], eye = cam.position, zoom = Math.tan((baseFov * Math.PI) / 360) / Math.tan((cam.fov * Math.PI) / 360), reach = L.reach * Math.max(1, zoom);
     this.sky.position.copy(eye); (shared.eye!.value as Vector3).copy(eye);
-    const near = Math.round(L.trees * (1 - 0.65 * inside));
+    const near = flying ? (this.low ? 2600 : 7000) : Math.round(L.trees * (1 - 0.65 * inside)); if (flying !== this.aloft) { this.aloft = flying; this.last.x = 1e9; for (const c of this.crowns) c.visible = flying; this.meadow?.show(!flying); }
     if (this.last.distanceToSquared(eye) > 2.2 || Math.abs(near - this.lastNear) > 8 || Math.abs(reach - this.lastReach) > this.lastReach * 0.1) {
       const jump = this.last.distanceToSquared(eye) > 900; this.last.copy(eye); this.lastReach = reach; this.lastNear = near;
       const n = this.treeAt.length / 3; for (let i = 0; i < n; i++) this.order[i] = Math.hypot(this.treeAt[i * 3]! - eye.x, this.treeAt[i * 3 + 2]! - eye.z);
-      this.order.sort(); this.wantD = Math.min(Math.max(16, this.order[Math.min(n - 1, near)] ?? 40), 130);
+      this.order.sort(); this.wantD = Math.min(Math.max(16, this.order[Math.min(n - 1, near)] ?? 40), flying ? 420 : 130);
       if (jump) shared.treeD!.value = this.wantD;
-      for (const s of this.trees) s.gather(eye, this.wantD + 6); for (const s of this.stones) s.gather(eye, 170 * Math.max(1, zoom)); for (const s of this.small) s.gather(eye, reach * L.clutter * (this.green ? 1.25 : 1));
-      if (this.sorted.distanceToSquared(eye) > 90) { this.sorted.copy(eye); this.sortGroves(eye); }
+      for (const s of this.trees) s.gather(eye, flying ? 0 : this.wantD + 6); for (const s of this.stones) s.gather(eye, 170 * Math.max(1, zoom)); for (const s of this.small) s.gather(eye, flying ? 0 : reach * L.clutter * (this.green ? 1.25 : 1));
+      if (this.sorted.distanceToSquared(eye) > (flying ? 1200 : 90) || jump) { this.sorted.copy(eye); this.sortGroves(eye); }
     }
-    this.tick += dt; this.meadow?.update(eye, this.tick, this.level.sim.bullets.wind);
+    this.tick += dt; if (!flying) this.meadow?.update(eye, this.tick, this.level.sim.bullets.wind);
     const d = shared.treeD!; d.value = (d.value as number) + (this.wantD - (d.value as number)) * Math.min(1, dt * 1.5);
     this.view.setFromProjectionMatrix(this.pv.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
     for (const s of this.trees) s.pick(this.view, this.ball, 0, eye); for (const s of this.stones) s.pick(this.view, this.ball, 25, eye); for (const s of this.small) s.pick(this.view, this.ball, 0, eye);

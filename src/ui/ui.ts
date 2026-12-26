@@ -6,6 +6,7 @@ import { DEG } from '../sim/math';
 import type { MissionFile } from '../world/schema';
 import type { Place } from '../world/places';
 import { Alerts } from './alerts';
+import { DroneView } from './drone';
 import { MapView } from './map';
 
 type Kids = (Node | string)[];
@@ -96,7 +97,7 @@ export class Ui {
     const pct = (v: number): string => `${Math.round(v * 100)}%`, x = (v: number): string => v.toFixed(2);
     range('sensitivity', 'Mouse sensitivity', 0.1, 4, 0.05, x); range('scopeSensitivity', 'Sensitivity when aiming', 0.2, 3, 0.05, x);
     range('fov', 'Field of view', 60, 110, 1, (v) => `${v}°`); range('volume', 'Volume', 0, 1, 0.01, pct); range('bob', 'Head movement', 0, 1, 0.05, pct);
-    pick('quality', 'Graphics, after a reload', [['auto', 'Automatic'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']]); pick('frames', 'Frames per second', [['30', '30'], ['60', '60'], ['all', 'No limit']]); pick('cross', 'Aiming cross', [['on', 'Shown'], ['off', 'Hidden']]); pick('subtitles', 'Subtitles', [['on', 'On'], ['off', 'Off']]); pick('arc', 'Suspicion and hit direction', [['on', 'Shown'], ['off', 'Hidden']]); pick('numbers', 'Ammunition and health', [['on', 'Shown'], ['off', 'Hidden']]); pick('aim', 'Aim', [['hold', 'Hold'], ['toggle', 'Press']]); pick('crouch', 'Crouch', [['toggle', 'Press'], ['hold', 'Hold']]); pick('lean', 'Lean', [['hold', 'Hold'], ['toggle', 'Press']]); pick('invert', 'Look up and down', [['off', 'Normal'], ['on', 'Inverted']]);
+    pick('stride', 'Running', [['real', 'Realistic'], ['steady', 'Steady picture']]); pick('quality', 'Graphics, after a reload', [['auto', 'Automatic'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']]); pick('frames', 'Frames per second', [['30', '30'], ['60', '60'], ['all', 'No limit']]); pick('cross', 'Aiming cross', [['on', 'Shown'], ['off', 'Hidden']]); pick('subtitles', 'Subtitles', [['on', 'On'], ['off', 'Off']]); pick('arc', 'Suspicion and hit direction', [['on', 'Shown'], ['off', 'Hidden']]); pick('numbers', 'Ammunition and health', [['on', 'Shown'], ['off', 'Hidden']]); pick('aim', 'Aim', [['hold', 'Hold'], ['toggle', 'Press']]); pick('crouch', 'Crouch', [['toggle', 'Press'], ['hold', 'Hold']]); pick('lean', 'Lean', [['hold', 'Hold'], ['toggle', 'Press']]); pick('invert', 'Look up and down', [['off', 'Normal'], ['on', 'Inverted']]);
     const full = el('button', { type: 'button', cls: 'key', onclick: () => { void toggleFullscreen().then((on) => { full.textContent = on ? 'Leave' : 'Enter'; }); } }, 'Enter');
     rows.append(el('div', { cls: 'row' }, el('span', {}, 'Fullscreen'), full));
     return this.wide('Settings', rows);
@@ -135,6 +136,7 @@ class Hud {
   readonly root: HTMLElement;
   readonly alerts: Alerts;
   readonly map: MapView;
+  readonly drone: DroneView;
   private glass = el('div', { cls: 'glass', hidden: true }); private lens = ''; private zoomNote = el('p');
   private ammo = el('div', { cls: 'ammo' }); private body = el('div', { cls: 'body' }); private prompt = el('div', { cls: 'prompt' }); private hold = el('i'); private scope = el('div', { cls: 'scope', hidden: true });
   private cross = el('div', { cls: 'cross', hidden: true }, el('i'), el('i'), el('i'), el('i'), el('b')); private gap = 12;
@@ -143,7 +145,7 @@ class Hud {
   private svg = '';
   private shadow = { x: 0, y: 0 };
 
-  constructor(private s: Settings) { this.alerts = new Alerts(s); this.map = new MapView(s); this.root = el('div', { cls: 'hud', hidden: true }); this.root.append(this.cross, this.scope, this.glass, this.map.root, this.alerts.root, this.ammo, this.body, this.prompt); }
+  constructor(private s: Settings) { this.alerts = new Alerts(s); this.map = new MapView(s); this.drone = new DroneView(s); this.root = el('div', { cls: 'hud', hidden: true }); this.root.append(this.cross, this.scope, this.glass, this.map.root, this.drone.root, this.alerts.root, this.ammo, this.body, this.prompt); }
   poke(): void { this.shown.ammo = this.shown.body = 3; }
 
   update(sim: Sim, dt: number, fovDeg: number, playing: boolean): void {
@@ -153,8 +155,8 @@ class Hud {
     const key = [g.def.id, n, spare, mode, inMag].join();
     if (key !== this.last.ammo) { this.last.ammo = key; this.shown.ammo = 3; this.ammo.replaceChildren(el('b', { cls: n ? '' : 'empty' }, `${n}`, el('i', {}, spare)), el('span', {}, [g.def.name, mode, inMag].filter(Boolean).join(', '))); }
     const st = { stand: 'Standing', crouch: 'Crouched', prone: 'Prone' }[p.stance], hp = Math.ceil(p.health);
-    const bkey = [hp, st, p.syringes, p.running, p.tired, p.healing >= 0].join();
-    if (bkey !== this.last.body) { this.last.body = bkey; this.shown.body = 3; this.body.classList.toggle('low', hp <= 35); this.body.replaceChildren(el('b', {}, `${hp}`), el('span', {}, [st, p.running ? 'running' : 'walking', p.tired ? 'out of breath' : ''].filter(Boolean).join(', ')), el('span', {}, p.healing >= 0 ? 'Using a syringe' : `${p.syringes} syringe${p.syringes === 1 ? '' : 's'}`)); }
+    const bkey = [hp, st, p.syringes, p.running, p.gait === 'sprint', p.tired, p.healing >= 0].join();
+    if (bkey !== this.last.body) { this.last.body = bkey; this.shown.body = 3; this.body.classList.toggle('low', hp <= 35); this.body.replaceChildren(el('b', {}, `${hp}`), el('span', {}, [st, p.gait === 'sprint' ? 'sprinting' : p.running ? 'running' : 'walking', p.tired ? 'out of breath' : ''].filter(Boolean).join(', ')), el('span', {}, p.healing >= 0 ? 'Using a syringe' : `${p.syringes} syringe${p.syringes === 1 ? '' : 's'}`)); }
     this.shown.ammo -= dt; this.shown.body -= dt;
     const show = this.s.numbers === 'on'; this.ammo.style.opacity = show && this.shown.ammo > 0 ? '1' : '0'; this.body.style.opacity = show && (this.shown.body > 0 || hp <= 35) ? '1' : '0';
 
@@ -167,7 +169,7 @@ class Hud {
 
   /** Where the barrel points when he fires from the hip. It trails the view, sways and opens exactly as the shots do, and goes away once he looks through the sights. */
   private drawCross(sim: Sim, fov: number, dt: number, playing: boolean): void {
-    const a = sim.arms, v = a.view, p = sim.player, on = this.s.cross === 'on' && playing && v.ads < 0.55 && v.lowered < 0.35 && v.blocked < 0.5 && !p.busy && !p.glass && !p.reading && !p.dead; this.cross.hidden = !on; if (!on) return;
+    const a = sim.arms, v = a.view, p = sim.player, on = this.s.cross === 'on' && playing && v.ads < 0.55 && v.lowered < 0.35 && v.blocked < 0.5 && !p.busy && !p.dead; this.cross.hidden = !on; if (!on) return;
     const f = innerHeight / 2 / Math.tan((fov * DEG) / 2), hip = 1 - v.ads, x = -Math.tan(v.yaw + v.kickYaw * hip) * f, y = -Math.tan(v.pitch + v.kickPitch * hip * 0.5) * f;
     this.gap += (Math.max(5, Math.min(60, a.cone() * f)) - this.gap) * Math.min(1, dt * 14);
     this.cross.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`; this.cross.style.setProperty('--g', `${this.gap.toFixed(1)}px`); this.cross.style.opacity = `${Math.min(1, (0.55 - v.ads) * 4).toFixed(2)}`;

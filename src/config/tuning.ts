@@ -71,6 +71,8 @@ export const tuning = {
   },
   /** Binoculars: how far they magnify, how much each stance shakes them in radians, and what it takes to mark a man. */
   glass: { zoom: [2, 20], start: 6, shake: { stand: 0.0042, crouch: 0.0024, prone: 0.0008 }, time: 0.8, catch: 0.05, reach: 60, speed: 1.1 },
+  /** The camera drone: metres and seconds. Below `quiet` it can be heard on the ground, out to `heard`. */
+  drone: { start: 34, low: 24, high: 120, speed: 13, fast: 22, climb: 9, ease: 2.2, range: 280, battery: 120, refill: 0.35, least: 12, quiet: 38, heard: 46, zoom: 6 },
   camera: { landDip: 0.045, landMax: 0.32, bob: 1, thirdRate: 4.5, thirdBack: 3.4, thirdUp: 0.9 },
 };
 export type Tuning = typeof tuning;

@@ -7,6 +7,7 @@ import { Guards } from '../ai/guards';
 import { angle, yawTo, type Guard, type GuardSpec } from '../ai/guard';
 import type { Nav } from '../ai/nav';
 import { tuning } from '../config/tuning';
+import { Drone } from './drone';
 import { Foliage, type Fir } from './foliage';
 import { Lights, type Daylight, type LampSpec, type Roof } from './lamps';
 import { clamp, copy, set, v3, type V3 } from './math';
@@ -58,6 +59,7 @@ export class Sim {
   readonly guards: Guards;
   readonly mission: Mission | null;
   readonly scout: Scout;
+  readonly drone: Drone;
   tick = 0;
   /** Nearest thing `F` would use, and progress 0..1 while held. */
   focus: UsePoint | null = null;
@@ -88,6 +90,7 @@ export class Sim {
     this.guards.talk = level.chatter;
     this.mission = level.mission ? new Mission(level.mission, { bus: this.bus, physics, world, volumes: this.volumes, leaves, lights: this.lights, player: this.player, guards: this.guards, take: (id) => this.arms.take(id) }) : null;
     this.scout = new Scout(this.player, world, this.bus, level.mission?.bounds ?? null); if (this.mission) { this.mission.body = () => this.body; this.uses.push(...this.mission.points); }
+    this.drone = new Drone(this.player, world, this.bus, this.guards);
     this.uses.push(...level.uses);
     for (const g of this.guards.list) this.points.push({
       knife: { id: `${g.spec.id}-knife`, kind: 'knife', pos: g.pos, radius: tuning.guard.knifeReach, label: 'Knife', hold: 0, ref: g },
@@ -111,12 +114,12 @@ export class Sim {
   respawn(start?: StartSpec): void {
     const m = this.mission, from = start ?? m?.start; this.player.spawn(from?.p ?? this.level.spawn, from?.yaw ?? this.level.spawnYaw);
     this.arms.reset(); this.bullets.clear(); this.focus = null; this.holdT = 0;
-    this.lights.reset(); this.tracks.clear(); this.guards.reset(); this.hasRadio = false; this.ended = null; this.body = null; this.placeBoxes(); m?.reset(start); this.scout.reset(this.player.pos);
+    this.lights.reset(); this.tracks.clear(); this.guards.reset(); this.hasRadio = false; this.ended = null; this.body = null; this.placeBoxes(); m?.reset(start); this.scout.reset(this.player.pos); this.drone.reset();
   }
 
   step(cmd: Command): void {
     if (this.body) { if (cmd.slot) cmd.slot = 0; if (this.arms.current.def.id !== 'sable') cmd.slot = this.arms.guns.sable.owned ? 2 : 0; }
-    this.scout.hands(cmd, this.mission !== null, this.mission?.terminal ?? false); this.mission?.before(TICK);
+    this.drone.hands(cmd); this.scout.hands(cmd, this.mission !== null, this.mission?.terminal ?? false); this.mission?.before(TICK);
     this.arms.look(cmd);
     this.player.step(cmd, TICK); this.placeBoxes();
     this.interact(cmd); this.carry();
@@ -124,7 +127,7 @@ export class Sim {
     this.targets.step(TICK);
     this.physics.step();
     this.bullets.step(TICK);
-    this.guards.step(TICK);
+    this.guards.step(TICK); this.drone.step(TICK); if (this.drone.up && this.mission) for (const g of this.drone.seen) if (g.alive) this.scout.spot(`g${g.n}`, g.spec.name, g.pos, this.mission.clock);
     this.mission?.after(TICK, this.tick); this.scout.step(TICK, this.mission?.clock ?? this.tick * TICK, this.seen);
     this.tick++;
   }
@@ -164,7 +167,7 @@ export class Sim {
 
   private interact(cmd: Command): void {
     const p = this.player;
-    if (p.traversal !== 'none' || p.dead || this.ended || p.glass || p.reading) { this.focus = null; this.holdT = 0; this.held = cmd.interact; return; }
+    if (p.traversal !== 'none' || p.dead || this.ended || p.glass || p.reading || p.flying) { this.focus = null; this.holdT = 0; this.held = cmd.interact; return; }
     let best: UsePoint | null = null, bestScore = Infinity;
     const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw);
     if (this.body) { // hands full

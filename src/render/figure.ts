@@ -44,7 +44,7 @@ export class Figure {
 
   update(p: Player, alpha: number, dt: number): void {
     const third = lerp(p.prevThird, p.third, alpha);
-    this.root.visible = third > 0.12;
+    this.root.visible = third > 0.12 || p.flying;
     if (this.roped && (!this.root.visible || p.traversal !== 'rappel')) { this.roped = false; this.hang(); }
     if (!this.root.visible) { this.mode = 'none'; this.since = 9; return; }
     if (p.traversal !== this.mode) { this.mode = p.traversal; this.since = 0; }
@@ -67,6 +67,8 @@ export class Figure {
       const r = this.near(this.file.rappels, (q) => q.p), y = r ? r.p[1] - root.position.y : 0, k = Math.sin(y * Math.PI) ** 2;
       this.put(0, -0.03, 1.62, -0.42); this.put(1, 0.27, 0.9, 0.02); this.put(2, -0.17, 0.42 + k * 0.1, -0.44); this.put(3, 0.17, 0.2 + (1 - k) * 0.12, -0.44);
       lean = 0.5; look = -0.35; drop = -0.22;
+    } else if (p.flying) { // on one knee, bent over the screen
+      this.put(0, -0.13, 0.62, -0.36); this.put(1, 0.13, 0.62, -0.36); this.put(2, -0.14, 0.085, -0.2); this.put(3, 0.15, 0.1, 0.42); lean = 0.3; look = -0.45; drop = -0.44;
     } else { this.put(0, -0.3, 0.86, -0.12); this.put(1, 0.3, 0.86, -0.12); this.put(2, -0.13, 0.085, 0); this.put(3, 0.13, 0.085, 0); }
     const e = clamp(this.since / 0.28, 0, 1);
     this.at.forEach((q, i) => q.lerp(this.goal[i]!, this.since > 8 ? 1 : e * e));

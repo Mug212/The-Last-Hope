@@ -193,7 +193,7 @@ export const recipes: Record<string, (sr: number, seed: number) => Clip> = {
 };
 
 /** Seamless loops: crossfade the end into the start. */
-export function loop(sr: number, kind: 'wind' | 'zip' | 'fire' | 'siren' | 'engine' | 'truck' | 'drone' | 'hum', len = 7): Clip {
+export function loop(sr: number, kind: 'wind' | 'zip' | 'fire' | 'siren' | 'engine' | 'truck' | 'drone' | 'hum' | 'prop', len = 7): Clip {
   let phase = 0, pop = 0, popF = 2000; const spit = new Bp(sr);
   const fade = 1, r = new Rng(kind === 'wind' ? 5 : 8), n = Math.floor((len + fade) * sr), raw = new Float32Array(n), a = new Bp(sr), b = new Bp(sr), c = new Lp(sr);
   // Flames breathe slowly and spit at random
@@ -204,6 +204,8 @@ export function loop(sr: number, kind: 'wind' | 'zip' | 'fire' | 'siren' | 'engi
   const diesel = (x: number, t: number, f: number, rough: number): number => { const p = TAU * f * t, k = Math.pow(0.5 + 0.5 * Math.sin(p), 7), k2 = Math.pow(0.5 + 0.5 * Math.sin(p * 0.5 + 0.7), 9); return Math.sin(p) * 0.55 + Math.sin(p * 2 + 0.5) * 0.3 + a.run(x, 420, 1.3) * k * rough + b.run(x, 1350, 2.4) * k2 * rough * 0.55 + c.run(x, 190) * 1.5 * (0.5 + k); };
   // Heavy aircraft a long way up: four engines that never quite agree
   const drone = (x: number, t: number): number => { let v = 0; for (const [f, g] of [[57, 1], [57.5, 0.9], [58.25, 0.8], [114.5, 0.4], [115.5, 0.35], [171.25, 0.16]] as const) v += Math.sin(TAU * f * t + g * 5) * g; return v * 0.5 + c.run(x, 130) * 2.2; };
+  // Four small propellers, a little apart in pitch
+  const prop = (x: number, t: number): number => { let v = 0; for (const f of [182, 185, 189, 193]) v += Math.sin(TAU * f * t) + 0.6 * Math.sin(TAU * f * 2 * t + 1) + 0.35 * Math.sin(TAU * f * 5 * t + 2); return v * 0.2 + a.run(x, 1900, 1.2) * 0.5; };
   // A big motor turning behind concrete
   const hum = (x: number, t: number): number => Math.sin(TAU * 50 * t) + 0.5 * Math.sin(TAU * 100 * t + 1) + 0.22 * Math.sin(TAU * 200 * t + 2) + 0.12 * Math.sin(TAU * 300 * t) + c.run(x, 220) * (1.1 + 0.7 * Math.sin(TAU * 0.5 * t)) + a.run(x, 880, 14) * 0.12 * (1 + Math.sin(TAU * 0.5 * t));
   for (let i = 0; i < n; i++) {
@@ -211,7 +213,7 @@ export function loop(sr: number, kind: 'wind' | 'zip' | 'fire' | 'siren' | 'engi
     raw[i] = kind === 'wind'
       ? c.run(x, 260) * 1.6 + a.run(x, 430 + 170 * Math.sin(t * 0.9) + 60 * Math.sin(t * 2.3), 5) * 0.16 * (1 + Math.sin(t * 0.9)) + b.run(x, 1250 + 240 * Math.sin(t * 1.4), 9) * 0.03 * (1 + Math.sin(t * 1.4 + 1))
       : kind === 'zip' ? a.run(x, 1750, 7) * 0.7 + b.run(x, 3300, 10) * 0.35 + c.run(x, 200) * 0.6
-      : kind === 'fire' ? fire(x, t) : kind === 'engine' ? diesel(x, t, 25, 1) : kind === 'truck' ? diesel(x, t, 19, 1.5) : kind === 'drone' ? drone(x, t) : kind === 'hum' ? hum(x, t) : siren(x, t);
+      : kind === 'fire' ? fire(x, t) : kind === 'engine' ? diesel(x, t, 25, 1) : kind === 'truck' ? diesel(x, t, 19, 1.5) : kind === 'drone' ? drone(x, t) : kind === 'hum' ? hum(x, t) : kind === 'prop' ? prop(x, t) : siren(x, t);
   }
   const o = new Float32Array(Math.floor(len * sr)), f = Math.floor(fade * sr);
   for (let i = 0; i < o.length; i++) o[i] = i < f ? raw[i]! * Math.sqrt(i / f) + raw[o.length + i]! * Math.sqrt(1 - i / f) : raw[i]!;

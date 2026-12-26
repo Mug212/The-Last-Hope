@@ -55,6 +55,12 @@ select, .key { background: #1c2630; border: 1px solid #3a4753; padding: .2rem .7
 .glass circle.sure { fill: none; stroke: var(--lamp); stroke-width: 3; transition: opacity .15s; }
 .hud > .map { left: 50%; top: 50%; transform: translate(-50%, -51%) rotate(-.7deg); transition: none; text-align: center; animation: lift .28s ease-out; } .map canvas { display: block; box-shadow: 0 18px 60px rgba(0, 0, 0, .75); border-radius: 2px; }
 .hud > .map.screen-map { transform: translate(-50%, -51%); } .map.screen-map canvas { outline: 18px solid #23292a; outline-offset: -1px; border-radius: 3px; } .map p { margin-top: 1.5rem; font-size: 1.05rem; }
+/* The drone's screen: a thin frame, plain words, and a corner bracket around every man it can see */
+.hud > .drone { inset: 0; font-variant-numeric: tabular-nums; transition: none; animation: link .45s steps(6); background: radial-gradient(ellipse at center, transparent 62%, rgba(4, 7, 9, .5)); } @keyframes link { from { background-color: #0a1012; } }
+.drone > * { position: absolute; } .drone .frame { inset: 4.5% 4%; border: solid rgba(236, 242, 240, .8); border-width: 0; } .drone .frame::before, .drone .frame::after { content: ''; position: absolute; top: 0; bottom: 0; width: 2.2rem; border: 2px solid rgba(236, 242, 240, .75); } .drone .frame::before { left: 0; border-right: 0; } .drone .frame::after { right: 0; border-left: 0; }
+.drone .top { left: 6.5%; top: 7.5%; font-size: 1.15rem; line-height: 1.45; } .drone .right { right: 6.5%; top: 7.5%; text-align: right; font-size: 1.15rem; line-height: 1.45; } .drone .warn { color: var(--lamp); } .drone .keys { left: 50%; bottom: 7%; transform: translateX(-50%); color: var(--dim); white-space: nowrap; transition: opacity .6s; }
+.hud:has(> .drone:not([hidden])) .ammo { display: none; } .hud:has(> .drone:not([hidden])) .body { left: 6.5%; bottom: 8%; }
+.drone canvas { inset: 0; width: 100%; height: 100%; }
 @keyframes lift { from { transform: translate(-50%, -20%) rotate(-3deg); opacity: 0; } }
 
 .ways { border: 0; padding: 0; margin: 0 0 1.4rem; display: flex; flex-direction: column; gap: .35rem; } .ways legend { color: var(--dim); margin-bottom: .4rem; padding: 0; }

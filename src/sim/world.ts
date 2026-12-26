@@ -57,6 +57,7 @@ export interface SimEvents {
   /** Something a guard may notice that is not the player himself. */
   lamp: { id: number; pos: V3 };
   drag: { on: boolean };
+  drone: { on: boolean };
   take: { weapon: WeaponId };
   /** `why` is written for a person reading the debug log. */
   guard: { id: number; from: GuardState; to: GuardState; why: string };
@@ -98,13 +99,15 @@ export interface Command {
   slot: number; zoom: number;
   /** Binoculars and map: up, or down again. */
   glass: boolean; map: boolean;
+  /** The camera drone: out or in, and whether it climbs (1) or sinks (-1). */
+  drone: boolean; rise: number;
 }
 export const newCommand = (): Command => ({
   moveX: 0, moveZ: 0, yaw: 0, pitch: 0, fire: false, aim: false, sprint: false, interact: false, lean: 0,
-  hop: false, reload: false, mode: false, heal: false, gait: false, stance: '', slot: 0, zoom: 0, glass: false, map: false,
+  hop: false, reload: false, mode: false, heal: false, gait: false, stance: '', slot: 0, zoom: 0, glass: false, map: false, drone: false, rise: 0,
 });
 /** Clear what must act once, keep what is held. */
 export const clearEdges = (c: Command): void => {
   c.yaw = 0; c.pitch = 0; c.hop = false; c.reload = false; c.mode = false; c.heal = false; c.gait = false;
-  c.stance = ''; c.slot = 0; c.zoom = 0; c.glass = c.map = false;
+  c.stance = ''; c.slot = 0; c.zoom = 0; c.glass = c.map = c.drone = false;
 };

@@ -166,7 +166,7 @@ export class Game {
     let alpha = 1;
     if (playing || s === 'DEAD') {
       const ads = sim.arms.view.ads, narrow = Math.tan((this.view.fov * Math.PI) / 360) / Math.tan((this.settings.fov / Math.max(1, this.view.camera.aspect)) * Math.PI / 360);
-      this.input.lookScale = sim.player.reading ? 1 : ads > 0.5 || sim.player.glass ? Math.min(1, narrow) * this.settings.scopeSensitivity : 1;
+      this.input.lookScale = sim.player.reading ? 1 : sim.drone.up ? 1 / sim.drone.zoom : ads > 0.5 || sim.player.glass ? Math.min(1, narrow) * this.settings.scopeSensitivity : 1;
       this.view.model.fire = this.input.cmd.fire;
       alpha = this.loop.advance(dt, () => { sim.step(this.input.take1()); this.input.done(); });
     }
@@ -180,9 +180,10 @@ export class Game {
     const hands = !sim.player.reading; // the mouse moves the map, not his head
     this.view.update(alpha, playing || s === 'MENU' || s === 'BOOT' || s === 'DEAD' || s === 'COMPLETE' ? dt : 0, hands ? this.input.pendingYaw : 0, hands ? this.input.pendingPitch : 0);
     if (draw) this.view.render();
-    const cam = this.view.camera; cam.getWorldDirection(this.fwd); this.up.set(0, 1, 0).applyQuaternion(cam.quaternion);
-    this.audio.update(cam.position, this.fwd, this.up, this.level.acousticAt(sim.player.pos), sim.player.stamina / 8, sim.player.gait === 'sprint', dt);
-    if (playing || s === 'DEAD') { this.ui.hud.update(sim, dt, this.view.fov, playing); this.ui.hud.alerts.update(sim, sim.player.yaw + (hands ? this.input.pendingYaw : 0), dt); }
+    const cam = this.view.camera; cam.getWorldDirection(this.fwd); this.up.set(0, 1, 0).applyQuaternion(cam.quaternion); this.p.copy(cam.position);
+    if (this.view.flying) { const q = sim.player; this.p.set(q.pos.x, q.pos.y + q.eye, q.pos.z); this.fwd.set(-Math.sin(q.yaw), 0, -Math.cos(q.yaw)); this.up.set(0, 1, 0); } // his ears stay on the ground with him
+    this.audio.update(this.p, this.fwd, this.up, this.level.acousticAt(sim.player.pos), sim.player.stamina / 8, sim.player.gait === 'sprint', dt);
+    if (playing || s === 'DEAD') { this.ui.hud.update(sim, dt, this.view.fov, playing); this.ui.hud.drone.update(sim, playing && this.view.flying, cam); this.ui.hud.alerts.update(sim, sim.player.yaw + (hands ? this.input.pendingYaw : 0), dt); }
     this.debug?.(dt); this.overlay?.();
   }
 }

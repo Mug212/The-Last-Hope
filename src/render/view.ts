@@ -2,6 +2,7 @@ import {
   BufferAttribute, BufferGeometry, type Color, CylinderGeometry, DirectionalLight, DoubleSide, Mesh, MeshStandardMaterial, PCFShadowMap, PerspectiveCamera, PlaneGeometry, Points,
   Quaternion, Scene, ShaderMaterial, SRGBColorSpace, CanvasTexture, ACESFilmicToneMapping, Vector3, WebGLRenderer, type Material,
 } from 'three';
+import { tuning } from '../config/tuning';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Level } from '../core/quality';
 import type { Settings } from '../core/settings';
@@ -219,16 +220,23 @@ export class View {
 
     const off = lerp(p.prevLean, p.lean, alpha), dip = lerp(p.prevDip, p.dip, alpha), yaw = p.yaw + lookYaw, pitch = p.pitch + lookPitch;
     const speed = Math.hypot(p.vel.x, p.vel.z), bobK = this.settings.bob * (p.grounded && p.traversal === 'none' ? Math.min(1, speed / 4) : 0) * (1 - 0.8 * ads);
-    this.bobPhase += dt * (3.4 + speed * 1.25); this.bobNow = damp(this.bobNow, bobK, 8, dt);
+    // The head follows the feet: it drops as each boot lands, swings over the leg that carries him, and works harder the faster he goes
+    const real = this.settings.stride === 'real', g = p.gait === 'still' ? null : tuning.move[p.gait], fast = this.fast = damp(this.fast, p.gait === 'sprint' ? 1 : p.gait === 'run' ? 0.6 : 0, 5, dt), was = this.bobPhase;
+    if (real && g) this.bobPhase = Math.PI * (p.steps + Math.min(1, p.strideDist / g.stride) + (speed * (alpha - 1)) / 60 / g.stride); else if (!real) this.bobPhase += dt * (3.4 + speed * 1.25); if (this.bobPhase < was && was - this.bobPhase < 1) this.bobPhase = was;
+    this.bobNow = damp(this.bobNow, bobK, 8, dt); this.model.phase = this.bobPhase; this.model.fast = real ? fast * this.settings.bob : 0;
+    const kn = this.bobNow, ph = this.bobPhase, low = real ? -(0.5 + 0.5 * Math.cos(2 * ph)) * (0.022 + 0.05 * fast) : -Math.abs(Math.cos(ph)) * 0.028, across = real ? Math.sin(ph) * (0.012 + 0.022 * fast) : 0, nod = real ? Math.sin(2 * ph + 0.6) * (0.0015 + 0.0065 * fast) : 0, tilt = Math.sin(ph) * (real ? 0.0035 + 0.0085 * fast : 0.0035);
+    // Air: the longer he runs, the more his shoulders lift with each breath
+    const tired = 1 - p.stamina / tuning.move.stamina; this.puff += dt * (1.6 + 3.4 * tired); const air = real ? Math.sin(this.puff) * tired * (1 - 0.7 * ads) * this.settings.bob : 0;
     const lean = off * 0.44;
     this.eye.set(
-      lerp(p.prevPos.x, p.pos.x, alpha) + Math.cos(yaw) * lean, lerp(p.prevPos.y, p.pos.y, alpha) + lerp(p.prevEye, p.eye, alpha) + dip - Math.abs(off) * 0.07 - Math.abs(Math.cos(this.bobPhase)) * 0.028 * this.bobNow,
-      lerp(p.prevPos.z, p.pos.z, alpha) - Math.sin(yaw) * lean,
+      lerp(p.prevPos.x, p.pos.x, alpha) + Math.cos(yaw) * (lean + across * kn), lerp(p.prevPos.y, p.pos.y, alpha) + lerp(p.prevEye, p.eye, alpha) + dip - Math.abs(off) * 0.07 + low * kn + air * 0.011,
+      lerp(p.prevPos.z, p.pos.z, alpha) - Math.sin(yaw) * (lean + across * kn),
     );
     let ry = yaw + lerp(o.camYaw, v.camYaw, alpha), rx = pitch + lerp(o.camPitch, v.camPitch, alpha);
     if (inScope) { ry += lerp(o.yaw, v.yaw, alpha) + lerp(o.kickYaw, v.kickYaw, alpha) * 0.12; rx += lerp(o.pitch, v.pitch, alpha) + lerp(o.kickPitch, v.kickPitch, alpha) * 0.12; }
     this.shakeY = glass ? damp(this.shakeY, sim.scout.shakeYaw, 30, dt) : 0; this.shakeP = glass ? damp(this.shakeP, sim.scout.shakePitch, 30, dt) : 0; ry += this.shakeY; rx += this.shakeP;
-    cam.rotation.set(rx, ry, -off * 13 * DEG * 0.7 + Math.sin(this.bobPhase) * 0.0035 * this.bobNow + lerp(o.kickRoll, v.kickRoll, alpha) * 0.12, 'YXZ');
+    rx += nod * kn + air * 0.0045; if (real && !glass && !inScope) cam.fov = this.fov = zoomFov + fast * 3.2 * kn;
+    cam.rotation.set(rx, ry, -off * 13 * DEG * 0.7 + tilt * kn + lerp(o.kickRoll, v.kickRoll, alpha) * 0.12, 'YXZ');
     cam.position.copy(this.eye);
 
     const third = smooth(lerp(p.prevThird, p.third, alpha));
@@ -239,6 +247,9 @@ export class View {
       if (sim.world.cast(this.eye2.x, this.eye2.y, this.eye2.z, this.back.x, this.back.y, this.back.z, d + 0.25, this.hit)) d = Math.max(0.3, this.hit.dist - 0.25);
       cam.position.copy(this.eye2).addScaledVector(this.back, d);
     }
+    const drone = sim.drone, flying = this.flying = drone.up && !this.menuCam && !this.film;
+    if (flying) { drone.eye(alpha, this.over); cam.position.set(this.over.x, this.over.y, this.over.z); cam.rotation.set(drone.pitch + lookPitch + Math.sin(this.time * 1.9) * 0.0016, drone.yaw + lookYaw + Math.sin(this.time * 1.3) * 0.0016, clamp(-(drone.vel.x * Math.cos(drone.yaw) - drone.vel.z * Math.sin(drone.yaw)) * 0.008, -0.16, 0.16), 'YXZ'); cam.fov = this.fov = (2 * Math.atan(Math.tan(27 * DEG) / drone.zoom)) / DEG; }
+    if (this.night) this.renderer.toneMappingExposure = flying ? 5.2 : 1.7;
     if (this.menuCam) { // drifts a little, so the valley has depth behind the menu
       const s = this.level.file.menu, a = this.time * 0.05; if (s) { cam.position.set(s.p[0] + Math.sin(a) * 1.6, s.p[1] + Math.sin(a * 0.7) * 0.3, s.p[2] + Math.cos(a) * 1.2); cam.lookAt(...s.look); } else { cam.position.set(13 + Math.sin(a * 0.6) * 3, 3.6, 15 + Math.cos(a * 0.6) * 2); cam.lookAt(-6, 1.4, -34); } cam.fov = this.fov = 48;
     }
@@ -249,7 +260,7 @@ export class View {
     if (this.endT >= 0) { this.endT += dt; if (this.film) this.film.p = [this.home.p[0]!, this.home.p[1]! - 9 * Math.pow(1 - Math.min(1, this.endT / 16), 2), this.home.p[2]!]; } for (const h of this.homes) h.g.on = this.endT > h.t ? this.lampLit : this.lampOut;
     this.targets.update(alpha);
     this.effects.update(dt, this.renderer.domElement.height, this.fov * DEG);
-    this.model.hidden = this.menuCam || !!this.film || p.dead || glass || p.reading;
+    this.model.hidden = this.menuCam || !!this.film || p.dead || glass || p.reading || p.flying;
     // How much sky and sun reach him: roofs from the level file, the sun by looking towards it
     let sky = 1; for (const c of this.level.file.covers ?? []) if (this.eye.x > c.min[0] && this.eye.x < c.max[0] && this.eye.y > c.min[1] && this.eye.y < c.max[1] && this.eye.z > c.min[2] && this.eye.z < c.max[2]) sky = Math.min(sky, c.sky);
     if (++this.lookN % 5 === 1) this.inSun = sim.world.cast(this.eye.x + SUN.x * 0.4, this.eye.y + SUN.y * 0.4, this.eye.z + SUN.z * 0.4, SUN.x, SUN.y, SUN.z, 160, this.hit) ? 0 : 1;
@@ -259,13 +270,13 @@ export class View {
     this.model.update(alpha, dt, this.fov, cam.aspect);
 
     // Shadow box follows the camera in texel steps, so edges do not crawl
-    const menu = this.level.file.menu, far = this.film ?? (this.menuCam ? menu ?? { look: [-2, 0, -4] } : null), focus = far ? this.tmp.set(far.look[0]!, far.look[1]!, far.look[2]!) : this.tmp.copy(cam.position), texel = 76 / this.sun.shadow.mapSize.x * 8;
+    const menu = this.level.file.menu, far = this.film ?? (this.menuCam ? menu ?? { look: [-2, 0, -4] } : null), focus = far ? this.tmp.set(far.look[0]!, far.look[1]!, far.look[2]!) : flying ? this.tmp.set(0, 0, -1).applyQuaternion(cam.quaternion).multiplyScalar(Math.min(140, drone.high / Math.max(0.25, -Math.sin(drone.pitch)))).add(cam.position) : this.tmp.copy(cam.position), texel = 76 / this.sun.shadow.mapSize.x * 8;
     focus.set(Math.round(focus.x / texel) * texel, Math.round(focus.y / texel) * texel, Math.round(focus.z / texel) * texel);
     this.sun.target.position.copy(focus); this.sun.position.copy(focus).addScaledVector(SUN, 120); this.sun.target.updateMatrixWorld(); (shared.nearC!.value as Vector3).copy(focus);
-    this.land.update(cam, this.baseFov(), dt, this.film ? this.insideOf(cam.position) : this.indoor); this.glows?.update(this.renderer.domElement.height / (2 * Math.tan(this.fov * DEG / 2)));
+    this.land.update(cam, this.baseFov(), dt, this.film ? this.insideOf(cam.position) : flying ? 0 : this.indoor, flying); this.glows?.update(this.renderer.domElement.height / (2 * Math.tan(this.fov * DEG / 2)));
 
     const wind = sim.bullets.wind, su = (this.snow.material as ShaderMaterial).uniforms;
-    su.t!.value = this.time; (su.eye!.value as Vector3).copy(cam.position); (su.wind!.value as Vector3).set(wind.x, wind.y, wind.z).multiplyScalar(this.assets.summer ? 0.18 : 1); su.k!.value = this.renderer.domElement.height / (2 * Math.tan(this.fov * DEG / 2)); su.dim!.value = inScope || glass ? 0.35 : 1 - this.indoor;
+    su.t!.value = this.time; (su.eye!.value as Vector3).copy(cam.position); (su.wind!.value as Vector3).set(wind.x, wind.y, wind.z).multiplyScalar(this.assets.summer ? 0.18 : 1); su.k!.value = this.renderer.domElement.height / (2 * Math.tan(this.fov * DEG / 2)); su.dim!.value = flying ? 0 : inScope || glass ? 0.35 : 1 - this.indoor;
     const wy = Math.atan2(-wind.z, wind.x), ws = Math.hypot(wind.x, wind.z);
     for (const { mesh, base: b } of this.flags) {
       mesh.rotation.y = wy + Math.sin(this.time * 0.7 + mesh.position.z) * 0.16;
@@ -274,7 +285,7 @@ export class View {
       pos.needsUpdate = true;
     }
   }
-  private bobPhase = 0;
+  private bobPhase = 0; private fast = 0; private puff = 0; private over = v3(); flying = false;
   private bobNow = 0; private lampNow = 0;
   private lampLit = (): number => 0.75; private lampOut = (): number => 0;
 

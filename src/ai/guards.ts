@@ -132,7 +132,7 @@ export class Guards {
     }
     g.detect = Math.min(0.92, g.detect + loud * 0.25); g.heardN += loud > 0.5 ? 2 : 1;
     if (!calm(g.state)) { if (g.state === 'Investigating' && g.heardN > 2) g.stop(); return; }
-    if (g.heardN >= 5 || loud > 0.62) { this.say(g, pick(this.d.rng, ['What was that?', 'Did you hear that?', 'Hello?'])); this.enter(g, 'Investigating', `Heard ${cause === 'step' ? 'footsteps' : cause} ${d.toFixed(0)} m ${compass(g.pos, at)}`); }
+    if (g.heardN >= 5 || loud > 0.62) { this.say(g, pick(this.d.rng, cause === 'buzzing' ? ['Something is buzzing up there.', 'Do you hear that? Like a wasp.', 'One of our drones?'] : ['What was that?', 'Did you hear that?', 'Hello?'])); this.enter(g, 'Investigating', `Heard ${cause === 'step' ? 'footsteps' : cause} ${d.toFixed(0)} m ${compass(g.pos, at)}`); }
     else if (g.state !== 'Curious' && (g.heardN >= 3 || loud > 0.5 || cause !== 'step')) this.enter(g, 'Curious', `Heard ${cause === 'step' ? 'a step' : cause} ${d.toFixed(0)} m ${compass(g.pos, at)}`);
   }
 

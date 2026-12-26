@@ -41,6 +41,7 @@ export class Meadow {
     });
     for (let i = 0; i < F.squares * F.squares; i++) { const q = new Mesh(g as BufferGeometry, m); q.receiveShadow = true; q.renderOrder = 1; scene.add(q); this.squares.push(q); }
   }
+  show(on: boolean): void { for (const m of this.squares) m.visible = on; }
   update(eye: Vector3, time: number, wind: { x: number; z: number }): void {
     const S = this.side, n = this.count; this.uniforms.tick.value = time; this.uniforms.gust.value.set(wind.x, 0, wind.z).multiplyScalar(1 / Math.max(1, Math.hypot(wind.x, wind.z) / 2.2));
     const ci = Math.round(eye.x / S - n / 2), cj = Math.round(eye.z / S - n / 2);

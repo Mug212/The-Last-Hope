@@ -46,7 +46,7 @@ export class AudioEngine {
     for (const w of ['shepherd', 'sable', 'volk', 'longinus'] as WeaponId[]) add(`gun_${w}`, w === 'volk' ? 5 : 3, (s) => gunshot(RATE, w, s));
     for (const s of steps) add(`step_${s}`, 6, (n) => footstep(RATE, s, n));
     for (const [k, f] of Object.entries(recipes)) add(k, /^hit|brass|ricochet|rung|cloth|rattle/.test(k) ? 4 : 2, (n) => f(RATE, n));
-    add('loop_wind', 1, () => loop(RATE, 'wind')); add('loop_zip', 1, () => loop(RATE, 'zip', 3)); if (this.sources.some((s) => s.clip === 'loop_fire')) add('loop_fire', 1, () => loop(RATE, 'fire', 5)); if (this.sources.some((s) => s.clip === 'loop_siren')) add('loop_siren', 1, () => loop(RATE, 'siren', 6)); for (const k of ['engine', 'truck', 'drone', 'hum'] as const) if (this.sources.some((s) => s.clip === `loop_${k}`)) add(`loop_${k}`, 1, () => loop(RATE, k, 4));
+    add('loop_wind', 1, () => loop(RATE, 'wind')); add('loop_zip', 1, () => loop(RATE, 'zip', 3)); if (this.sources.some((s) => s.clip === 'loop_fire')) add('loop_fire', 1, () => loop(RATE, 'fire', 5)); if (this.sources.some((s) => s.clip === 'loop_siren')) add('loop_siren', 1, () => loop(RATE, 'siren', 6)); for (const k of ['engine', 'truck', 'drone', 'hum', 'prop'] as const) if (this.sources.some((s) => s.clip === `loop_${k}`)) add(`loop_${k}`, 1, () => loop(RATE, k, 4));
     for (const s of spaces) jobs.push(() => { this.ir.set(s, space(RATE, s)); });
     let t = performance.now();
     for (let i = 0; i < jobs.length; i++) {
@@ -178,6 +178,8 @@ export class AudioEngine {
     this.drop = (p, s, hard, what) => { const soft = s === 'snow' || s === 'grass' || s === 'earth' || s === 'dirt'; this.play(soft ? 'hit_snow' : what === 'rifle' ? 'clatter' : 'hit_metal', { at: p, ref: 6, gain: Math.min(1, 0.25 + hard * 0.2), rate: what === 'helmet' ? 0.8 : 1, send: 0.05 }); };
     for (const l of sim.lights.lamps) if (l.fire) this.sources.push({ clip: 'loop_fire', at: l.pos, gain: 0.55, ref: 2.4, on: () => true, t: 0 });
     for (const a of sim.guards.alarm.spots) this.sources.push({ clip: 'loop_siren', at: { x: a.x, y: a.y + 2.6, z: a.z }, gain: 1.1, ref: 34, on: () => sim.guards.alarm.on, t: 0 });
+    this.sources.push({ clip: 'loop_prop', at: sim.drone.pos, gain: 0.5, ref: 9, on: () => sim.drone.up, fade: 0.25, rate: () => 0.94 + Math.min(0.3, Math.hypot(sim.drone.vel.x, sim.drone.vel.z) * 0.012), t: 0 });
+    on('drone', (e) => this.play(e.on ? 'beep' : 'lock', { bus: 'self', gain: 0.7 }));
     const m = sim.mission; if (m) {
       const metalDoor = new Set((level.file.doors ?? []).filter((d) => d.m !== 'wood').map((d) => d.id));
       on('door', (e) => { const steel = metalDoor.has(e.id) || e.id === 'cab', gate = m.doors.get(e.id)?.spec.gate; this.play(`${e.open || gate ? 'door' : 'shut'}_${steel || gate ? 'metal' : 'wood'}`, { at: e.pos, gain: e.his ? 0.55 : 0.85, ref: 5, rate: gate ? 0.7 : 1, send: 0.1 }); });

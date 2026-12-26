@@ -66,13 +66,14 @@ export class Input {
     if (a === 'gait') c.gait = true;
     if (a === 'glass') c.glass = true;
     if (a === 'map') c.map = true;
+    if (a === 'drone') c.drone = true;
     if (a.startsWith('slot')) c.slot = Number(a.slice(4));
   }
 
   /** The command for the next tick. */
   take1(): Command {
     const c = this.cmd, d = this.down, b = (a: Action): number => (d.has(a) ? 1 : 0);
-    c.moveX = b('right') - b('left'); c.moveZ = b('forward') - b('back');
+    c.moveX = b('right') - b('left'); c.moveZ = b('forward') - b('back'); c.rise = b('hop') - b('crouch');
     c.fire = d.has('fire'); c.sprint = d.has('sprint'); c.interact = d.has('interact');
     c.aim = this.settings.aim === 'toggle' ? this.aimOn : d.has('aim');
     c.lean = this.settings.lean === 'toggle' ? this.leanOn : b('leanR') - b('leanL');

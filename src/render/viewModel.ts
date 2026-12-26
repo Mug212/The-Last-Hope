@@ -64,6 +64,8 @@ export class ViewModel {
   private p = new Vector3(); private q = new Quaternion(); private a = new Vector3(); private b = new Vector3(); private qh = new Quaternion(); private fingers = [0, 0, 0];
   hidden = false;
   bobScale = 1;
+  /** Set by the view: where he is in his stride, and how hard he runs, 0 to 1. */
+  phase = 0; fast = 0;
 
   constructor(private sim: Sim, a: Assets) {
     this.guns = buildGuns(a); this.right = new Arm(1, new Vector3(0.34, -0.42, 0.3), a); this.left = new Arm(-1, new Vector3(-0.3, -0.42, 0.1), a);
@@ -107,15 +109,17 @@ export class ViewModel {
 
     const speed = Math.hypot(p.vel.x, p.vel.z);
     this.bobAmp = damp(this.bobAmp, p.grounded ? clamp(speed / 5, 0, 1.2) : 0, 8, dt);
-    this.bobT += dt * (3.4 + speed * 1.25);
+    this.bobT = this.phase;
     const bob = this.bobAmp * this.bobScale * lerp(1, 0.16, ads), sprint = p.gait === 'sprint' ? 1 : 0;
     const bx = Math.sin(this.bobT) * 0.011 * bob * (1 + sprint), by = -Math.abs(Math.cos(this.bobT)) * 0.013 * bob * (1 + sprint);
+    // Running, the rifle is a weight carried in two hands: it swings across him and drops after every step
+    const run = this.fast * hip, swing = Math.sin(this.bobT - 0.5) * run, thud = Math.cos(2 * this.bobT - 0.7) * run;
     const dip = lerp(p.prevDip, p.dip, alpha);
 
     // Position: hip pose to sight line through the eye
     this.p.set(lerp(g.hip.x, 0, ads) + bx, lerp(g.hip.y, -g.sight, ads) + by - dip * 0.18, lerp(g.hip.z, -g.eye, ads) + I('kickBack') * lerp(1.25, 0.75, ads));
     const crouch = p.stance === 'crouch' ? 1 : 0;
-    let rx = 0, ry = 0, rz = -0.03 * hip + 0.05 * crouch * hip;
+    let rx = thud * 0.028, ry = swing * 0.05, rz = -0.03 * hip + 0.05 * crouch * hip + swing * 0.07; this.p.x += swing * 0.022; this.p.y -= thud * 0.012 + run * 0.012; this.p.z += thud * 0.008;
     let magY = 0, magZ = 0, magRx = 0, magOn = arms.current.mag !== null || arms.phase !== 'reload';
     let boltZ = 0, boltR = 0, leftMode = 0, rightMode = 0; // 0 on the gun, 1 on magazine / bolt
     let leftX = 0, leftY = 0, leftZ = 0, load = 0, loadX = 0, loadY = 0, loadZ = 0;
@@ -169,8 +173,8 @@ export class ViewModel {
     }
     // Sprinting, drawing, walls: get the gun out of the way
     const draw = arms.phase === 'draw' || arms.phase === 'holster' || p.busy;
-    rx += lowered * (draw ? -0.95 : id === 'sable' ? 0.75 : -0.42); ry += lowered * (draw ? 0.2 : 0.62) * (id === 'sable' && !draw ? 0.1 : 1);
-    this.p.y -= lowered * (draw ? 0.26 : 0.05); this.p.x -= lowered * (draw ? 0 : 0.05);
+    rx += lowered * (draw ? -0.95 : id === 'sable' ? 0.75 : 0.36); ry += lowered * (draw ? 0.2 : 0.74) * (id === 'sable' && !draw ? 0.1 : 1);
+    this.p.y -= lowered * (draw ? 0.26 : 0.035); this.p.x -= lowered * (draw ? 0 : 0.015); if (!draw && id !== 'sable') { rz += lowered * 0.42; this.p.z -= lowered * 0.05; } // running, he carries the rifle slanted across his chest
     rx += blocked * 0.95 * hip; rz += blocked * 0.35; this.p.z += blocked * 0.12; this.p.y -= blocked * 0.03;
 
     // Rotate around the eye when aiming and around the grip at the hip

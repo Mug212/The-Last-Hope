@@ -46,6 +46,9 @@ export class Scout {
     this.fire = cmd.fire; this.aimed = cmd.aim; if (p.glass || p.reading) { cmd.fire = cmd.aim = false; cmd.zoom = 0; cmd.reload = false; }
   }
 
+  /** Seen from the drone: written on the map where it is now. */
+  spot(key: string, name: string, pos: V3, clock: number): void { const had = this.marks.find((m) => m.key === key); if (had) { Object.assign(had.pos, pos); had.t = clock; } else this.marks.push({ key, kind: 'guard', name, pos: { ...pos }, t: clock }); }
+
   step(dt: number, clock: number, targets: () => readonly Target[]): void {
     const p = this.p, g = tuning.glass; this.t += dt; if (!p.glass) { this.aim = null; this.sure = 0; this.shakeYaw = this.shakePitch = 0; return; }
     const k = g.shake[p.stance] * (p.gait === 'still' ? 1 : 3) * (1 + (1 - p.stamina / tuning.move.stamina)), t = this.t;
