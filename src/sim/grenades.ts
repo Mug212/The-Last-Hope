@@ -82,7 +82,7 @@ export class Grenades {
   private bang(g: Grenade): void {
     const t = tuning.grenade, at = { x: g.pos.x, y: g.pos.y + 0.12, z: g.pos.z }, p = this.player; const down = this.world.cast(g.pos.x, g.pos.y + 0.1, g.pos.z, 0, -1, 0, 0.8, this.hit);
     this.bus.emit('grenade', { kind: g.kind, phase: 'bang', pos: at, surface: down ? this.hit.surface : 'earth' }); this.bus.emit('noise', { pos: at, radius: t.heard[g.kind], cause: g.kind === 'smoke' ? 'hissing' : 'blast' });
-    if (g.kind === 'smoke') { let c = this.clouds.find((x) => x.t < 0); c ??= this.clouds.reduce((a, b) => (b.t > a.t ? b : a)); c.t = 0; c.x = at.x; c.y = at.y + 1.1; c.z = at.z; c.r = c.k = 0; return; }
+    if (g.kind === 'smoke') { this.guards.haze(at); let c = this.clouds.find((x) => x.t < 0); c ??= this.clouds.reduce((a, b) => (b.t > a.t ? b : a)); c.t = 0; c.x = at.x; c.y = at.y + 1.1; c.z = at.z; c.r = c.k = 0; return; }
     p.eyeAt(this.eye); const dx = this.eye.x - at.x, dy = this.eye.y - at.y, dz = this.eye.z - at.z, d = Math.hypot(dx, dy, dz) || 0.01, open = !this.world.cast(at.x, at.y, at.z, dx / d, dy / d, dz / d, d - 0.05, this.hit);
     if (g.kind === 'frag') {
       for (let i = 0; i < t.shards; i++) { const a = this.rng.next() * Math.PI * 2, y = this.rng.next() * 1.1 - 0.12; normalize(set(this.dir, Math.cos(a), y, Math.sin(a))); this.bullets.fire(shard, at, this.dir, PLAYER); }

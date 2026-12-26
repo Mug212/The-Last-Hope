@@ -1,0 +1,7 @@
+{
+  "name": "cold-perimeter-voices",
+  "private": true,
+  "description": "Records the soldiers' lines. Not part of the game.",
+  "type": "module",
+  "dependencies": { "kokoro-js": "1.2.1" }
+}

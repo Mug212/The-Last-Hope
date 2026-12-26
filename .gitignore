@@ -8,3 +8,5 @@ shots/
 assets/source/
 tools/_t/
 __pycache__/
+tools/voices/models/
+tools/voices/cache/

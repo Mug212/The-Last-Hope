@@ -70,7 +70,7 @@ describe('grenades', () => {
     const c = r.sim.grenades.clouds[0]!; Object.assign(c, { x: 0, y: 1.2, z: -15, t: 0 }); r.secs(4); expect(see()).toBe(0); r.secs(22); expect(see()).toBe(1);
   });
   it('flash: he sees nothing for a while, then hunts', async () => {
-    const r = await rig(field([man('a', 0, 0)])), g = first(r); put(r, 0, -12); r.sim.guards.glare({ x: 0, y: 1, z: -5 }, 19, 5.5); expect(g.blind).toBeGreaterThan(3); r.secs(2); expect(g.sees).toBe(false); expect(r.of('guardShot')).toHaveLength(0); r.secs(6); expect(g.blind).toBeLessThanOrEqual(0); expect(['Hunting', 'Combat', 'Searching']).toContain(g.state);
+    const r = await rig(field([man('a', 0, 0)])), g = first(r); put(r, 0, -12); r.sim.guards.glare({ x: 0, y: 1, z: -5 }, 19, 5.5); expect(g.blind).toBeGreaterThan(3); r.secs(2); expect(g.sees).toBe(false); expect(r.of('guardShot')).toHaveLength(0); r.secs(6); expect(g.blind).toBeLessThanOrEqual(0); expect(r.of('guard').slice(0, 2).map((e) => e.p.to)).toEqual(['Hunting', 'Combat']); // blinded, then he finds him again
   });
   it('he takes one from the pouch of a man he searched', async () => {
     const r = await rig(field([man('a', 0, 0, { carries: 'smoke', weapon: 'kestrel' })], { kit: { shepherd: 1 } })); r.secs(1.5); put(r, 0, 1.2); r.run(6).tap({ interact: true }).secs(1); expect(first(r).state).toBe('Dead'); r.secs(2.6, { interact: true }); expect(r.sim.grenades.stock.smoke).toBe(1); expect(r.sim.arms.guns.kestrel.owned).toBe(true);

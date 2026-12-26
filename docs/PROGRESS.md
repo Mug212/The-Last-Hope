@@ -1,13 +1,13 @@
 # Progress
 
-**Now:** Phase 3 is built and waiting at its gate. The owner plays COLD OPEN and says whether it is tense without finished art. What to judge: `docs/MANUAL_QA.md`.
+**Now:** Phase 4 is under way. The owner asked for it on 2026-12-26, together with more speed, spoken guards, a drone, more weapons, realistic soldiers, dense green forests and a village.
 
 ## Phases
 
 - [x] **0. Setup:** spec, CLAUDE.md, plan, shopping list
 - [x] **1. Move and shoot.** Gate passed: the owner asked for Phase 2 on 2026-12-25
 - [x] **2. One honest guard, then five.** Gate passed: the owner asked for Phase 3 on 2026-12-26
-- [ ] **3. Grey-box COLD OPEN.** Built, gate not passed yet. A test player finishes it by all four entries; whether it is tense only a person can say. *Gate:* finishable by all four entries and tense without art. **Stop, owner plays.**
+- [x] **3. Grey-box COLD OPEN.** Gate passed: the owner asked for Phase 4 on 2026-12-26. They did not say whether it is tense, so that question stays in `docs/MANUAL_QA.md`
 - [ ] **4. Make it real.** *Gate:* ten store-page screenshots, stable budgets.
 - [ ] **5. Finish (release 0.1).** *Gate:* a newcomer can start, play and finish Mission 1 and say who Yusuf is and why he went.
 - [ ] **6. Campaign.** Missions 2 to 5, one at a time.
@@ -54,12 +54,22 @@
 - Guns, hands, Yusuf, the soldiers and the whole outpost built in Blender. Shadows over the whole valley
 - Worn paths show where guards walk, wheel ruts lead to the shed, and Yusuf's own footprints stay visible
 
+**Phase 4 so far**
+
+- Faster on weak chips, and automatic quality that steps down after 3 s of low frame rate and never swings back and forth
+- The season belongs to the level. COLD OPEN keeps its snow; the outpost and the range are green summer with broadleaf trees, ferns, nettles and tall narrow firs
+- A village of timber, stone and brick houses outside the outpost
+- An aiming cross, realistic running (weight, breath, sway; a setting turns it down), a camera drone on `T`
+- Brandt .45, Halberd C4, Kestrel K5, Mora 12, a herdsman's knife, throwing knives, and three kinds of grenade
+- Guards say aloud what they see and think, in four voices, near by or over the radio. Subtitles stay
+- New soldiers: photographed skin, three faces, layered gear, summer and winter dress. Shot men fall by physics
+
 **Simplified for now**
 
 - COLD OPEN is a grey box that borrows the outpost's models. The comms block, dome, mast and server racks are plain boxes and concrete
 - Dying or leaving starts COLD OPEN again from the chosen way in. There are no saves yet
 - No sound of Phase 3 has been heard by a person: doors, truck, aircraft, generator, terminal
-- All sound is synthesised, and no person has listened to the guards' voices yet. They are wordless, with subtitles
+- All sound except the guards' voices is synthesised, and no person has listened to any of it yet
 - Dying in the outpost or the yard starts the place again. The Kalimah scene belongs to missions and is not in the game yet
 
 ## Measured (2026-12-26, this laptop, Full HD, `npm run perf`)
@@ -90,10 +100,10 @@
 | Prologue, hideout, briefing, loadout, replay in the debrief | Phase 5 |
 | Kalimah scene, saves in the field | Phase 5 |
 | Binoculars: range, night mode, directional microphone | Phase 5 |
-| Guards: grenades, roles by weapon, medics, dogs, searchlights, shift changes | Phase 4 onwards |
-| Guard voices in an invented language | Phase 4 |
-| Brandt .45, Kestrel K5, Halberd C4, Mora 12, Tur-7, grenades, mines, charges, vest | Phase 4 onwards |
-| Night vision, several shadow cascades, automatic quality | Phase 4 |
+| Guards: throwing grenades, medics, dogs, searchlights, shift changes, shooting at the drone | Phase 4 onwards |
+| Tur-7, mines, charges, vest | The missions that need them |
+| Rain | Mission 2 |
+| Night vision, several shadow cascades | Phase 4 |
 | Gamepad, rebinding the zoom wheel, 45-minute memory run | Phase 5 |
 
 ## Decisions log
@@ -132,3 +142,9 @@
 | 2026-12-26 | Packed snow on paths and in ruts keeps no footprints | Otherwise the guards' own rounds would hide or betray everything |
 | 2026-12-26 | Far things use simpler shapes, small ones are left out, and binoculars bring both back | The ridge drew 1,759k triangles, now 905k. Uses `meshoptimizer` (MIT), a new dependency |
 | 2026-12-26 | At the end the view rises over the wood | From the cairn itself trees hid the valley and its lamps |
+| 2026-12-26 | Guards speak English, not the invented language of the brief | The owner wants to hear them say "nothing here". What they say is a clue, so it must be understood |
+| 2026-12-26 | Their voices are made by a speech engine when the game is built, never while it runs. The words of the death scene stay a real recording | No download from another server, and the brief forbids a made voice only there |
+| 2026-12-26 | Snow in COLD OPEN only | The owner: no snow in all missions |
+| 2026-12-26 | The owner's photographs guide shape, material and density. Nothing in them is copied | Their licence is unknown |
+| 2026-12-26 | The soldiers' camouflage is an invented pattern | No real army |
+| 2026-12-26 | Falling bodies are thirteen joints of our own, not Rapier's | Small, no allocation, and only the picture needs it: the simulation still decides where he lies |

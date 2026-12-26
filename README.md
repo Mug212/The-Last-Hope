@@ -32,7 +32,16 @@ Open the address it prints. Add `?debug` to change any gameplay number while you
 | Reload, fire mode | `R`, `B` |
 | Use, open, cut wire, tie up, take. Tap to drag a body, hold to search it | `F` |
 | Med-syringe | `H` |
-| Shepherd, Sable-9, Volk, Longinus | `1` `2` `3` `4` |
+| Camera drone, to look at the camp from above | `T` |
+| Shepherd | `1` |
+| Pistols: Sable-9, Brandt .45 | `2` |
+| Rifles: Volk, Halberd C4 | `3` |
+| Longinus | `4` |
+| Kestrel K5, Mora 12 shotgun | `5` |
+| Herdsman's knife, throwing knives | `6` |
+| Throw a grenade, change between fragmentation, smoke and flash | `G`, `Y` |
+
+Press a number again for the next weapon on that key.
 
 Everything except looking and the wheel can be changed under **Controls**.
 
@@ -76,15 +85,19 @@ The finished files in `assets/` are all the game needs. To change them you need 
 npm run assets:fetch                                                      CC0 scans into assets/source/ (about 1 GB, not committed)
 python tools/pack_materials.py                                            surfaces, sky, ambient light
 python tools/mountains.py                                                 the mountains
-blender -b --factory-startup --python tools/blender/trees.py              trees, then: python tools/pack_trees.py
+blender -b --factory-startup --python tools/blender/trees.py              firs, then: python tools/pack_trees.py
+blender -b --factory-startup --python tools/blender/leafy.py              broadleaf trees, shrubs, ferns, then: python tools/pack_leafy.py
 blender -b --factory-startup --python tools/blender/props.py              rocks, stumps, grass, targets
 blender -b --factory-startup --python tools/blender/outpost.py            huts, tower, truck and yard things (half a minute)
+blender -b --factory-startup --python tools/blender/village.py            the houses outside the outpost
 blender -b --factory-startup --python tools/blender/hands.py              Yusuf's hands and sleeves
 blender -b --factory-startup --python tools/blender/guns.py -- volk       one weapon (4 to 6 minutes; add `draft` for a quick look)
-blender -b --factory-startup --python tools/blender/people.py -- soldier   soldier (1 to 2 minutes) or yusuf (about 20)
+blender -b --factory-startup --python tools/blender/people.py -- soldier   soldier or yusuf (about 20 minutes each)
 blender -b --factory-startup --python tools/blender/far_guns.py            simple guns for the soldiers' hands
 node tools/bake-env.mjs                                                   sky light, after changing the sky
-python tools/slim_glb.py                                                  last: shrinks the pictures inside the models
+python tools/slim_glb.py file.glb                                         shrinks the pictures inside a model
+node tools/pack_glb.mjs file.glb                                          last: packs its shapes
+npm run voices                                                            the soldiers' spoken lines, see tools/voices/README.md
 ```
 
 The sun's direction is fixed in three places that must agree: `SUN` in [src/render/shading.ts](src/render/shading.ts), `tools/mountains.py` (baked mountain shadows) and `tools/pack_materials.py` (the photographed sky).

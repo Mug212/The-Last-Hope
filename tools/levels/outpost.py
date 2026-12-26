@@ -86,7 +86,7 @@ guards=[
  g('tower','Ilvar',.9,True,[s(TX-.6,TZ-.6,16,'look',35,TH+.02),s(TX+.4,TZ+.7,14,'look',200,TH+.02),s(TX-.7,TZ+.5,16,'look',115,TH+.02)],'halberd'),
  g('sleeper','Maro',.4,False,[{**s(-14.3,-13.6,999,'sleep',180,.07),'bed':[-13.2,.64,-15.6]}],carries='frag'),
 ]
-chatter=[["How long since you slept in a bed?","A real one? Before the snow.","They said four weeks.","They say that every four weeks."],
+chatter=[["How long since you slept in a bed?","A real one? In the spring.","They said four weeks.","They say that every four weeks."],
  ["My boy wrote. He can count to a hundred now.","Write back.","And say what? That I guard a road nobody uses?"],
  ["You hear that wind? Sounds like someone singing.","Do not start.","I am only saying what it sounds like."],
  ["The old man in the village looked at me today.","And?","And nothing. He just looked. I would rather he had shouted."]]

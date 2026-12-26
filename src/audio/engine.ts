@@ -3,8 +3,10 @@ import { makeAudioContext } from '../core/safe';
 import { newHit, type Acoustic, type SimEvents, type StaticWorld, type WeaponId } from '../sim/world';
 import type { V3 } from '../sim/math';
 import { surfaces, type Surface } from '../sim/surfaces';
+import { earshot } from '../sim/talk';
 import { armsIn } from '../sim/weapons';
 import type { BuiltLevel } from '../world/level';
+import { Speech } from './speech';
 import { footstep, gunshot, loop, recipes, shoots, space, type Clip, type StepSurface } from './synth';
 
 const RATE = 48000, SOUND = 343, MAX_VOICES = 48;
@@ -16,6 +18,8 @@ const hitOf: Record<Surface, string> = {
   snow: 'hit_snow', grass: 'hit_soft', dirt: 'hit_soft', earth: 'hit_soft', gravel: 'hit_concrete', concrete: 'hit_concrete', grating: 'hit_metal', metal: 'hit_metal',
   water: 'hit_soft', wood: 'hit_wood', glass: 'glass', fence: 'rung', canvas: 'hit_cloth', straw: 'hit_cloth',
 };
+
+const CRACKLE = new Float32Array(257).map((_, i) => Math.tanh(((i - 128) / 128) * 3.2));
 
 interface PlayOptions { at?: V3; gain?: number; rate?: number; send?: number; ref?: number; bus?: 'world' | 'self'; delay?: number }
 
@@ -41,6 +45,9 @@ export class AudioEngine {
   /** Sounds that go on: fires and sirens. Each has its own place, and starts and stops by itself. */
   private sources: { clip: string; at: V3; gain: number; ref: number; on: () => boolean; t: number; /** Seconds to die away. */ fade?: number; rate?: () => number; /** Heard over every wall. */ high?: boolean; node?: { src: AudioBufferSourceNode; g: GainNode; f: BiquadFilterNode; p: PannerNode } }[] = [];
   private pull: (() => number) | null = null; private pullT = 0;
+  private speech = new Speech();
+  /** Who is speaking now. A man says one thing at a time. */
+  private speaking = new Map<number, { src: AudioBufferSourceNode[]; g: GainNode; p: PannerNode | null }>(); private turn = new Map<number, number>();
 
   /** Build every synthetic clip. Yields between groups so the progress bar moves. */
   async synthesise(progress: (f: number) => void): Promise<void> {
@@ -75,7 +82,7 @@ export class AudioEngine {
       this.send.connect(g); g.connect(conv); conv.connect(this.master); this.sends.set(s, g);
     }
     for (const [k, list] of this.clips) this.buffers.set(k, list.map((d) => { const b = c.createBuffer(1, d.length, RATE); b.copyToChannel(d as Float32Array<ArrayBuffer>, 0); return b; }));
-    await this.loadSamples(c);
+    await this.loadSamples(c); void this.speech.load();
     const w = this.buffers.get('loop_wind')?.[0];
     if (w) { const s = c.createBufferSource(); s.buffer = w; s.loop = true; this.windLp = c.createBiquadFilter(); this.windLp.frequency.value = 1400; this.wind = c.createGain(); this.wind.gain.value = 0; s.connect(this.windLp); this.windLp.connect(this.wind); this.wind.connect(this.dull); s.start(); }
     void c.resume().catch(() => undefined);
@@ -124,6 +131,24 @@ export class AudioEngine {
     this.live++; s.onended = () => { this.live--; g.disconnect(); out.disconnect(); };
     s.start(when);
   }
+
+  /** A soldier speaks, from where he stands or out of the captured radio. */
+  private async talk(id: number, name: string, text: string, at: V3, loud: boolean, net: boolean): Promise<void> {
+    const c = this.ctx; if (!c || c.state !== 'running') return; const n = (this.turn.get(id) ?? 0) + 1; this.turn.set(id, n);
+    const v = this.speech.voiceOf(name), clips = await this.speech.clips(c, v.voice, text); if (this.turn.get(id) !== n) return; this.hush(id); if (!clips.length) return;
+    const g = c.createGain(), f = c.createBiquadFilter(); let p: PannerNode | null = null, when = c.currentTime + 0.02;
+    if (net) { // small speaker, cheap microphone
+      const hp = c.createBiquadFilter(), drive = c.createWaveShaper(); hp.type = 'highpass'; hp.frequency.value = 480; hp.Q.value = 0.8; f.type = 'lowpass'; f.frequency.value = 2700; f.Q.value = 0.9; drive.curve = CRACKLE; g.gain.value = 0.34; g.connect(hp); hp.connect(drive); drive.connect(f); f.connect(this.self);
+    } else {
+      const dx = at.x - this.ear.x, dy = at.y - this.ear.y, dz = at.z - this.ear.z, d = Math.hypot(dx, dy, dz), ref = loud ? 13 : 4.5; let tone = 19000 * Math.exp(-d / 170) + 700, gain = (loud ? 1.15 : 0.95) * (ref / (ref + d)); when += d / SOUND;
+      if (d > 0.7 && this.statics?.cast(this.ear.x, this.ear.y, this.ear.z, dx / d, dy / d, dz / d, d - 0.45, this.hit)) { tone = Math.min(tone, 1100); gain *= 0.6; }
+      f.type = 'lowpass'; f.frequency.value = tone; f.Q.value = 0.3; g.gain.value = gain; g.connect(f); p = c.createPanner(); p.panningModel = 'HRTF'; p.rolloffFactor = 0; p.positionX.value = at.x; p.positionY.value = at.y; p.positionZ.value = at.z; f.connect(p); p.connect(this.world);
+      const s = c.createGain(); s.gain.value = loud ? 0.5 : 0.1; p.connect(s); s.connect(this.send);
+    }
+    const src = clips.map((b) => { const s = c.createBufferSource(); s.buffer = b; s.playbackRate.value = v.rate; s.connect(g); s.start(when); when += b.duration / v.rate + (loud ? 0.05 : 0.14); return s; });
+    const mine = { src, g, p }; this.speaking.set(id, mine); src[src.length - 1]!.onended = () => { g.disconnect(); f.disconnect(); p?.disconnect(); if (this.speaking.get(id) === mine) this.speaking.delete(id); };
+  }
+  private hush(id: number): void { const s = this.speaking.get(id); if (!s || !this.ctx) return; const t = this.ctx.currentTime; s.g.gain.cancelScheduledValues(t); s.g.gain.setTargetAtTime(0, t, 0.018); for (const x of s.src) try { x.stop(t + 0.1); } catch { /* it had ended */ } this.speaking.delete(id); }
 
   attach(level: BuiltLevel): void {
     const bus = level.sim.bus, me = (): V3 => level.sim.player.pos; this.statics = level.sim.world; this.arms = armsIn(level.file);
@@ -184,6 +209,10 @@ export class AudioEngine {
     // Soldiers: rifles heard through the valley, boots, handsets, and men going down
     const sim = level.sim, far = (p: V3): number => Math.hypot(p.x - this.ear.x, p.y - this.ear.y, p.z - this.ear.z);
     on('guardShot', (e) => { this.play(`gun_${e.weapon}`, { at: e.pos, gain: 1.9, ref: 24, send: 0.6 }); if (far(e.pos) < 7) this.deafen(0.35); });
+    const men = new Map(sim.guards.list.map((g) => [g.id, g])), ears = newHit();
+    on('say', (e) => { const how = earshot(sim, e, ears); if (how) void this.talk(e.id, e.name, e.text, e.pos, e.loud, how === 'net'); });
+    on('guardDown', (e) => { this.turn.set(e.id, (this.turn.get(e.id) ?? 0) + 1); this.hush(e.id); });
+    this.follow = () => { for (const [id, s] of this.speaking) { const g = men.get(id); if (!s.p || !g || g.aboard) continue; s.p.positionX.value = g.pos.x; s.p.positionY.value = g.pos.y + g.eye; s.p.positionZ.value = g.pos.z; } };
     on('whizz', (e) => this.play('crack', { at: e.pos, gain: 0.95, ref: 9, send: 0.12 }));
     on('guardStep', (e) => this.play(`step_${stepOf[e.surface] ?? (e.surface as StepSurface)}`, { at: e.pos, gain: e.run ? 1.05 : 0.7, ref: 5, rate: 0.94, send: 0.05 }));
     on('radio', (e) => { const n = e.phase === 'start' ? 'squelch' : e.phase === 'sent' ? 'squelch_end' : 'static'; this.play(n, { at: e.pos, ref: 3, gain: 0.9 }); if (sim.hasRadio && far(e.pos) > 9) this.play(n, { bus: 'self', gain: 0.4 }); });
@@ -211,6 +240,7 @@ export class AudioEngine {
     }
     this.casing = (p, s, w) => { const soft = s === 'snow' || s === 'grass' || s === 'earth' || s === 'dirt'; this.play(soft ? 'brass_soft' : 'brass_hard', { at: p, ref: 2.4, rate: { sable: 1.25, brandt: 1.12, kestrel: 1.3, halberd: 1.04, volk: 1, shepherd: 0.86, longinus: 0.7, mora: 0.52, blade: 1, thrown: 1 }[w], gain: 0.9 }); };
   }
+  private follow: () => void = () => undefined;
   casing: (p: V3, s: Surface, w: WeaponId) => void = () => undefined;
   drop: (p: V3, s: Surface, hard: number, what: 'rifle' | 'helmet') => void = () => undefined;
 
@@ -255,7 +285,7 @@ export class AudioEngine {
     if (place !== this.place) { this.place = place; for (const [k, g] of this.sends) g.gain.setTargetAtTime(k === place ? 1 : 0, c.currentTime, 0.12); }
     const inside = place === 'room', high = Math.min(1, Math.max(0, pos.y - 2) / 8);
     this.wind?.gain.setTargetAtTime(inside ? 0.07 : 0.2 + 0.16 * high, c.currentTime, 0.4); this.windLp?.frequency.setTargetAtTime(inside ? 260 : 1100 + 900 * high, c.currentTime, 0.4);
-    this.lasting(c, dt); this.breathT -= dt;
+    this.lasting(c, dt); this.follow(); this.breathT -= dt;
     if (stamina < 0.55 && this.breathT <= 0) { this.breathT = 0.65 + stamina * 1.1; this.play(this.breathIn ? 'breath_in' : 'breath_out', { bus: 'self', gain: (sprinting ? 1 : 0.8) * (1 - stamina), rate: 1.25 }); this.breathIn = !this.breathIn; }
   }
   private breathIn = true;

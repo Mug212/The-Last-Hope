@@ -62,7 +62,7 @@ describe('what guards do', () => {
       if (cut) { shoot(r, r.sim.guards.list[0]!); expect(r.sim.guards.list[0]!.state).toBe('Dead'); } put(r, 40, -50); r.sim.player.health = 1e6; r.secs(3); return r;
     };
     const cut = await make(true); expect(cut.of('radio').map((e) => e.p.phase)).toEqual(['start', 'cut']); expect(cut.of('guard').filter((e) => e.p.id === 1001 && /Radio/.test(e.p.why as string))).toHaveLength(0);
-    cut.secs(4); expect(cut.of('say').some((e) => /say again/.test(e.p.text as string))).toBe(true);
+    cut.secs(4); expect(cut.of('say').some((e) => /say again/i.test(e.p.text as string))).toBe(true);
     const sent = await make(false); expect(sent.of('radio').map((e) => e.p.phase)).toContain('sent'); expect(sent.sim.guards.list[1]!.state).toBe('Hunting');
   });
   it('a hidden body is not found, an open one is, when the patrol passes', async () => {

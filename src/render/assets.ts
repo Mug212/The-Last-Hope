@@ -1,4 +1,4 @@
-import { CompressedCubeTexture, Group, HalfFloatType, LinearFilter, LinearMipmapLinearFilter, Mesh, Object3D, RGBAFormat, type Texture } from 'three';
+import { CompressedCubeTexture, Group, HalfFloatType, LinearFilter, LinearMipmapLinearFilter, Mesh, type MeshStandardMaterial, Object3D, RGBAFormat, type Texture } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'meshoptimizer/decoder';
 import type { WeaponId } from '../sim/world';
@@ -61,6 +61,7 @@ export async function loadAssets(progress: (f: number) => void, small = false, s
   if (village) for (const c of [...(await nodes('props/village.glb')).children]) kit.add(c);
   if (summer) kit.traverse((o) => { if (o instanceof Mesh && (o.material as { name: string }).name === 'snow') o.userData.gone = true; }); // no snow lies on these roofs
   for (const c of kit.children) for (const o of [...c.children]) if (o.userData.gone) c.remove(o);
+  if (summer) { const cloth = await tex('people/soldier_summer.webp', true, false, false); soldier.traverse((o) => { if (o instanceof Mesh) { const m = o.material as MeshStandardMaterial; if (m.map !== cloth) { m.map?.dispose(); m.map = cloth; } } }); }
   await readySimplifier();
   const byName = (g: Group): Map<string, Group> => new Map(g.children.map((c) => [c.name, c as Group]));
   const scans = Object.fromEntries(scanList) as Assets['scans']; if (summer) scans.snow = scans.meadow;

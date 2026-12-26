@@ -1,4 +1,5 @@
 import { BufferGeometry, CylinderGeometry, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, Quaternion, Sphere, Vector3, type Material, type Scene } from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { angle, type Guard } from '../ai/guard';
 import { clamp, damp, lerp, smooth, type V3 } from '../sim/math';
 import type { Sim } from '../sim/sim';
@@ -9,9 +10,12 @@ import { Gait, type Stand } from './gait';
 import { Loose } from './loose';
 import { Person } from './person';
 import { numbers, poses, type Num, type Pose } from './poses';
+import { Ragdoll } from './ragdoll';
 import { plainer } from './reach';
 import { dress, scanned } from './shading';
 
+/** Which face a man has. The third one hides behind a mask: most do in the cold, few in summer. */
+const HEADS = { summer: [0, 1, 0, 1, 2], winter: [2, 0, 2, 1, 2] } as const;
 const D2 = Math.PI * 2, UP = new Vector3(0, 1, 0), X = new Vector3(1, 0, 0);
 const v = new Vector3(), w = new Vector3(), u = new Vector3(), pole = new Vector3(), eye = new Vector3(), q = new Quaternion(), qa = new Quaternion(), qh = new Quaternion(), chestQ = new Quaternion(), hipsQ = new Quaternion(), inv = new Quaternion(), m = new Matrix4(), chestM = new Matrix4(), hipsM = new Matrix4(), one = new Vector3(), hit = newHit();
 
@@ -45,10 +49,11 @@ class Soldier {
   private t = Math.random() * 90; private fresh = true; private fallen = false; private fallT = 9; private hipY = 0.93; private low = 0; private ay = 0; private ap = 0; private legs = 0; private tilt = 0; private tiltT = 0; private puffT = Math.random() * 3;
   private rest: { hips: Vector3; chest: Vector3 }; private blanket: Mesh | null = null; private smokeMesh: Mesh | null = null;
   private wrist = [new Vector3(), new Vector3()];
+  private rag: Ragdoll; private limp = false; private pace = new Vector3(); private blow: { dir: Vector3; high: number } | null = null; private was: { q: Quaternion[]; hips: Vector3; t: number } | null = null;
 
   constructor(readonly g: Guard, private scene: Scene, private sim: Sim, a: Assets, private fx: Effects, material: Material, shared: Shared, private simple: (g: BufferGeometry) => BufferGeometry, drop: (at: Vector3, s: Parameters<Effects['step']>[1], hard: number, what: 'rifle' | 'helmet') => void) {
     this.person = new Person(a.soldier); const b = this.person.bones, root = this.person.root;
-    this.person.mesh.material = material; for (const e of this.person.extras) e.removeFromParent();
+    this.person.mesh.material = material; this.person.mesh.geometry = shared.men[HEADS[a.summer ? 'summer' : 'winter'][g.n % 5]!]!; for (const e of this.person.extras) e.removeFromParent();
     this.person.mesh.boundingSphere = new Sphere(new Vector3(0, 0.8, 0), 1.7); this.person.mesh.frustumCulled = true; root.scale.setScalar(0.975 + ((g.n * 37) % 11) * 0.005);
     this.rest = { hips: b.hips.position.clone(), chest: b.hips.position.clone().add(b.spine.position).add(b.chest.position) };
     for (const k of ['neck', 'head'] as const) b[k].rotation.order = 'YXZ';
@@ -59,8 +64,10 @@ class Soldier {
     this.gait = new Gait(sim.world); scene.add(root, this.gun);
     const bed = g.spec.route[0]!.bed; if (bed) { this.blanket = new Mesh(shared.blanket(), shared.wool()); this.blanket.receiveShadow = this.blanket.castShadow = true; this.blanket.position.set(bed.x, bed.y, bed.z); this.blanket.rotation.y = g.spec.route[0]!.yaw ?? 0; scene.add(this.blanket); }
     if (g.spec.route.some((s) => s.do === 'smoke')) { this.smokeMesh = new Mesh(shared.cigarette, shared.paper); this.smokeMesh.position.set(-0.03, -0.075, -0.115); this.smokeMesh.rotation.set(0.5, 0, 1.2); this.smokeMesh.visible = false; b.handR.add(this.smokeMesh); }
-    this.wear();
+    this.wear(); this.rag = new Ragdoll(this.person);
   }
+  /** Shot, or thrown by a blast. A man taken with the knife is let down by hand and keeps his own fall. */
+  struckDown(dir: V3, high: number): void { this.blow = { dir: new Vector3(dir.x, dir.y, dir.z), high }; }
 
   private wear(): void { this.worn = this.g.helmet; this.helmetFall.live = false; this.helmet.visible = this.g.spec.helmet; this.person.bones.head.add(this.helmet); this.helmet.position.copy(headOff); this.helmet.quaternion.identity(); this.helmet.scale.setScalar(1); }
   loseHelmet(dir: V3): void {
@@ -96,13 +103,23 @@ class Soldier {
     this.t += dt; const t = this.t, down = g.down, x = lerp(g.prev.x, g.pos.x, alpha), y = lerp(g.prev.y, g.pos.y, alpha), z = lerp(g.prev.z, g.pos.z, alpha), yaw = g.prevYaw + angle(g.yaw - g.prevYaw) * alpha;
     if (Math.hypot(x - root.position.x, z - root.position.z) > 1.2 || Math.abs(y - root.position.y) > 1.5) this.fresh = true;
     if (down && !this.fallen) { this.fallen = true; this.fallT = this.fresh ? 9 : 0; Object.assign(this.start, c); }
-    if (!down && this.fallen) { this.fallen = false; this.fresh = true; }
+    if (!down && this.fallen) { this.fallen = false; this.fresh = true; this.limp = false; this.blow = null; this.was = null; }
     if (g.helmet && !this.worn) this.wear();
     const holds = g.armed && !down && !g.asleep, clings = !!down && this.held && !this.fresh && !g.carried && this.fallT < 0.27; // he lets go as he tips, not the moment he is hit
     if (this.held && !holds && !g.asleep && !clings) this.dropGun(down ? 0.4 : 1.5);
     if (!this.held && holds) { this.held = true; this.gunFall.live = false; this.gun.visible = true; this.gunFrom.copy(this.gun.position); this.gunFromQ.copy(this.gun.quaternion); this.grab = this.fresh ? 1 : 0; }
     if (g.asleep) { this.held = false; this.gun.visible = true; const s = g.spec.route[g.step]!, by = s.yaw ?? 0; v.set(0.52, 0, -1).applyAxisAngle(UP, by); this.gun.position.set((s.bed ?? s.p).x + v.x, s.p.y + 0.35, (s.bed ?? s.p).z + v.z); this.gun.quaternion.setFromAxisAngle(UP, by + 0.5).multiply(byBed); }
     this.grab = Math.min(1, this.grab + dt / 0.7);
+
+    if (down && this.blow && !this.fresh && !g.carried) {
+      const q0 = this.blow, far = Math.hypot(q0.dir.x, q0.dir.z) || 1; this.blow = null; this.limp = true; this.dropGun(0.8); this.rag.start(this.pace, v.set(q0.dir.x / far * 2.1, 0.2, q0.dir.z / far * 2.1), q0.high, (g.n % 2 ? 1 : -1) * 0.8);
+    }
+    if (this.limp) {
+      if (!g.carried) { if (!this.rag.asleep || root.position.x !== x || root.position.z !== z) { if (this.rag.asleep) { root.position.set(x, y, z); } else { root.position.set(x, y, z); this.rag.update(dt, sim.world, g.pos); } root.updateMatrixWorld(true); } this.air(dt, 'walk', 0); return; }
+      this.limp = false; const B = person.bones; this.was = { q: Object.values(B).map((o) => o!.quaternion.clone()), hips: B.hips.position.clone(), t: 0 }; Object.assign(c, { ...p0(g), gun: c.gun }); this.tilt = 0;
+    }
+
+    if (!down) this.pace.set(g.vel.x, 0, g.vel.z);
 
     // ---- What he is doing, eased from what he was doing ----
     const sp = Math.hypot(g.vel.x, g.vel.z), p = this.choose(sp), soft = this.fresh ? 1 : 1 - Math.exp(-p.rate * dt), still = clamp(1 - sp * 1.5, 0, 1) * (1 - c.lie);
@@ -178,6 +195,7 @@ class Soldier {
     }
     if (this.blanket) { const k = g.asleep && g.lying ? 1 : 0.34; this.blanket.scale.y = this.fresh ? k : damp(this.blanket.scale.y, k, 5, dt); }
     if (this.smokeMesh) this.smokeMesh.visible = job === 'smoke' && still > 0.5;
+    if (this.was) { const s = this.was, B = person.bones, k = smooth(clamp((s.t += dt) / 0.45, 0, 1)); Object.values(B).forEach((o, i) => { q.copy(o!.quaternion); o!.quaternion.copy(s.q[i]!).slerp(q, k); }); v.copy(B.hips.position); B.hips.position.lerpVectors(s.hips, v, k); if (k >= 1) this.was = null; }
     root.updateMatrixWorld(true); this.air(dt, job, sp); this.fresh = false;
   }
   private tiltWant = 0;
@@ -201,9 +219,9 @@ class Soldier {
     this.mouth(v); this.person.bones.head.getWorldQuaternion(q); w.set(0, -0.12, -1).applyQuaternion(q); this.fx.breath(v, w, job === 'smoke' ? 2.2 : 1);
   }
 }
-const one4 = new Quaternion();
+const one4 = new Quaternion(), p0 = (g: Guard): Pose => (g.down?.back ? poses.back : poses.front);
 
-interface Shared { guns: Map<string, BufferGeometry>; helmet: BufferGeometry; cigarette: BufferGeometry; paper: Material; gunMaterial(w: WeaponId): Material; blanket(): BufferGeometry; wool(): Material }
+interface Shared { men: BufferGeometry[]; guns: Map<string, BufferGeometry>; helmet: BufferGeometry; cigarette: BufferGeometry; paper: Material; gunMaterial(w: WeaponId): Material; blanket(): BufferGeometry; wool(): Material }
 
 /** Every soldier of the level, kept in step with the simulation. */
 export class Soldiers {
@@ -215,8 +233,9 @@ export class Soldiers {
     const skins: Mesh[] = []; a.soldier.traverse((o) => { if (o instanceof Mesh) skins.push(o); }); const hat = skins.find((o) => o.name === 'helmet')!, src = hat.material as MeshStandardMaterial, metal = new Map<WeaponId, Material>();
     // Three washes of the same uniform, so they are not copies of one man
     const tints = [0xffffff, 0xdfe3dd, 0xf0e8da].map((t) => { const x = src.clone(); x.color.set(t); return dress(x, { key: 'person' }); });
+    const body = skins.find((o) => o.name === 'soldier')!.geometry, men = [0, 1, 2].map((n) => mergeGeometries([body, skins.find((o) => o.name === `head${n}`)!.geometry])!); // one of three faces, and still one thing to draw
     const helmet = hat.geometry.clone(); helmet.deleteAttribute('skinIndex'); helmet.deleteAttribute('skinWeight'); helmet.translate(0, -1.72, 0.067);
-    const shared: Shared = {
+    const shared: Shared = { men,
       guns: new Map([...a.far].map(([k, o]) => [k, o.geometry])), helmet, cigarette: new CylinderGeometry(0.004, 0.004, 0.07, 6), paper: new MeshBasicMaterial({ color: 0xd9d4c8 }),
       gunMaterial: (id) => { let x = metal.get(id); if (!x) { let s: MeshStandardMaterial | undefined; a.guns[id]!.traverse((o) => { if (o instanceof Mesh) s ??= o.material as MeshStandardMaterial; }); x = dress(s!.clone(), { key: 'person' }); metal.set(id, x); } return x; },
       blanket: () => { const g = new PlaneGeometry(1.02, 1.5, 22, 30).rotateX(-Math.PI / 2), o = g.getAttribute('position'); for (let i = 0; i < o.count; i++) { const x = o.getX(i), z = o.getZ(i) - 0.17, tall = z > -0.1 ? lerp(0.34, 0.42, smooth(clamp((z + 0.1) / 0.35, 0, 1))) : lerp(0.34, 0.23, clamp((-0.1 - z) / 0.6, 0, 1)), k = Math.max(0, 1 - Math.pow(Math.abs(x) / 0.46, 3.2)); o.setXYZ(i, x * 0.92, 0.012 + tall * k + 0.014 * Math.sin(x * 23 + z * 9) * (0.4 + k) + 0.012 * Math.sin(z * 17 - x * 7), z); } g.computeVertexNormals(); return g; },
@@ -227,6 +246,7 @@ export class Soldiers {
     const of = (id: number): Soldier | undefined => this.list.find((s) => s.g.id === id), bus = sim.bus;
     bus.on('guardShot', (e) => { const s = of(e.id); if (!s) return; s.kick = 1; fx.muzzle(s.muzzle(v), e.dir, false, e.weapon === 'longinus' ? 1.4 : 0.8); });
     bus.on('hit', (e) => { const s = of(e.target); if (s && !e.down) this.flinch(s, e); });
+    let high = 0.75; bus.on('hit', (e) => { if (e.kind === 'guard') { const s = of(e.target); if (s) high = clamp((e.pos.y - s.g.pos.y) / 1.76, 0, 1.05); } }); bus.on('guardDown', (e) => { if (e.how === 'bullet') of(e.id)?.struckDown(e.dir, high); });
     bus.on('helmet', (e) => of(e.id)?.loseHelmet(e.dir));
     bus.on('say', (e) => { const s = of(e.id); if (s) s.speaking = 0.6 + e.text.length * 0.055; });
   }

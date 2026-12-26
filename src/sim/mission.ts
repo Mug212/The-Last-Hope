@@ -137,21 +137,21 @@ export class Mission {
   after(dt: number, tick: number): void {
     const { player: p, guards: G, lights } = this.d, op = this.watcher;
     this.cameras.step(this.clock, tick, this.comms, this.watched, p, (q) => lights.at(q), (c) => this.onScreen(c));
-    if (this.watched && op) for (const c of this.cameras.list) if (c.missed >= 0 && (c.missed += dt) > tuning.base.darkScreen) { c.missed = -1; G.errand(c.spec.at, 1, `${c.spec.name} went dark`, `${c.spec.name} has gone dark. Somebody look.`, op); }
+    if (this.watched && op) for (const c of this.cameras.list) if (c.missed >= 0 && (c.missed += dt) > tuning.base.darkScreen) { c.missed = -1; G.errand(c.spec.at, 1, `${c.spec.name} went dark`, 'camera', op, undefined, { cam: c.spec.name }); }
     // Somebody always comes to mend what was stopped, for as long as there is somebody
     for (const f of [...this.fixes]) {
       if (G.list.some((g) => g.active && g.duty?.id === f.id)) { f.t = tuning.base.again; continue; } if ((f.t -= dt) > 0) continue; f.t = tuning.base.again;
-      const s = this.spec.devices.find((x) => x.id === f.id)!; G.errand(s.at, 3, s.kind === 'generator' ? 'The generator stopped' : 'The comms block lost its power', s.kind === 'generator' ? 'Lights are out. Somebody see to the generator.' : 'The comms block is dark. Check the fuse box.', undefined, { id: s.id, at: s.at, t: tuning.base.mendTime, done: () => this.restore(s) });
+      const s = this.spec.devices.find((x) => x.id === f.id)!; G.errand(s.at, 3, s.kind === 'generator' ? 'The generator stopped' : 'The comms block lost its power', s.kind === 'generator' ? 'lights' : 'fuse', undefined, { id: s.id, at: s.at, t: tuning.base.mendTime, done: () => this.restore(s) });
     }
     this.copy(dt, op);
   }
-  private onScreen(c: Camera): void { const g = this.watcher; if (!g || g.state === 'Combat') return; this.d.guards.watch(g, this.d.player.pos, `Movement on camera. ${c.spec.name}.`); }
+  private onScreen(c: Camera): void { const g = this.watcher; if (!g || g.state === 'Combat') return; this.d.guards.watch(g, this.d.player.pos, c.spec.name); }
 
   /** Ninety seconds that light a lamp on another man's desk. */
   private copy(dt: number, op: Guard | undefined): void {
     const c = this.copying, { bus, player: p } = this.d, s = this.spec.devices.find((x) => x.kind === 'server'); if (c.state !== 'running' || !s || !this.comms) return;
     c.t += dt; const l = this.spec.copy.lines[c.line], near = Math.hypot(p.pos.x - s.at.x, p.pos.z - s.at.z) < 4 && Math.abs(p.pos.y - s.at.y) < 2; if (l && c.t >= l.t) { c.line++; if (near) bus.emit('thought', { text: l.text }); }
-    if (!c.told && c.t > tuning.base.consoleLit && this.watched && op) { c.told = true; this.d.guards.errand(s.at, 2, 'A lamp lit on the console: the server is in use', 'Who is using the server room? Go and look.', op); }
+    if (!c.told && c.t > tuning.base.consoleLit && this.watched && op) { c.told = true; this.d.guards.errand(s.at, 2, 'A lamp lit on the console: the server is in use', 'console', op); }
     if (c.t >= this.spec.copy.seconds) { c.state = 'ready'; bus.emit('device', { id: s.id, kind: 'server', pos: { ...s.at } }); bus.emit('tell', { text: 'The copy is finished. Take it.' }); }
   }
 }

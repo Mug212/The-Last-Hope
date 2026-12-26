@@ -23,7 +23,7 @@ def slim(path):
         if i not in role: continue
         d = data(im['bufferView']); h = hashlib.md5(d).hexdigest()
         if h not in seen:
-            p = Image.open(io.BytesIO(d)); cap = {'c': 1024, 'n': 1024, 'r': 256}[role[i]] if gun else {'c': 1024, 'n': 512, 'r': 512}[role[i]]
+            p = Image.open(io.BytesIO(d)); cap = {'c': 2048, 'n': 1024, 'r': 256}[role[i]] if 'soldier' in path else {'c': 1024, 'n': 1024, 'r': 256}[role[i]] if gun else {'c': 1024, 'n': 512, 'r': 512}[role[i]]
             if p.width > cap: p = p.resize((cap, cap * p.height // p.width), Image.LANCZOS); o = io.BytesIO(); p.save(o, 'WEBP', quality=88, method=5); d = o.getvalue(); im['mimeType'] = 'image/webp'
             im['bufferView'] = put(d); seen[h] = len(images); images.append(im)
         imap[i] = seen[h]

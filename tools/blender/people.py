@@ -22,9 +22,17 @@ def target(n, k):
     for l in open(f'{MH}{n}.target'):
         q = l.split()
         if len(q) == 4 and q[0] != '#': V[int(q[0])] += k * np.array([float(x) for x in q[1:]])
-age = {'yusuf': .72, 'soldier': .1}[who]
+age = {'yusuf': .72, 'soldier': .1}[who]; V0 = V.copy()
 for r in ('african', 'asian', 'caucasian'): target(f'{r}-male-young', (1 - age) / 3); target(f'{r}-male-old', age / 3)
-body_v = np.unique(np.array([v for f in F for v in f])); s = 1.76 / (V[body_v, 1].max() - V[body_v, 1].min()); V[:, 1] -= V[body_v, 1].min(); V = np.stack([-V[:, 0], V[:, 2], V[:, 1]], 1) * s
+FACES = []   # other mixtures of the same three shapes, used from the neck up. (mixture, age)
+if who == 'soldier':
+    mine = V
+    for mix_, old in (((.10, .22, .68), .42), ((.30, .42, .28), .05)):
+        V = V0.copy()
+        for r, k_ in zip(('african', 'asian', 'caucasian'), mix_): target(f'{r}-male-young', k_ * (1 - old)); target(f'{r}-male-old', k_ * old)
+        FACES.append(V - mine)
+    V = mine
+body_v = np.unique(np.array([v for f in F for v in f])); s = 1.76 / (V[body_v, 1].max() - V[body_v, 1].min()); V[:, 1] -= V[body_v, 1].min(); V = np.stack([-V[:, 0], V[:, 2], V[:, 1]], 1) * s; FACES = [np.stack([-d[:, 0], d[:, 2], d[:, 1]], 1) * s for d in FACES]
 rig = json.load(open(MH + 'default.mhskel')); W = json.load(open(MH + 'default_weights.mhw'))['weights']; J = lambda n, e='head': V[rig['joints'][f'{n}____{e}']].mean(0)
 S2 = ('L', 'R'); PARENT = {'hips': None, 'spine': 'hips', 'chest': 'spine', 'neck': 'chest', 'head': 'neck'}
 for q in S2: PARENT |= {f'arm{q}': 'chest', f'fore{q}': f'arm{q}', f'hand{q}': f'fore{q}', f'thigh{q}': 'hips', f'shin{q}': f'thigh{q}', f'foot{q}': f'shin{q}'}
@@ -76,6 +84,13 @@ def part(name, keep, mat):
     """The piece of the body whose vertices satisfy keep(array of vertex numbers)."""
     fs = [f for f in F if keep[f].all()]; ids = sorted({v for f in fs for v in f}); r = {v: i for i, v in enumerate(ids)}; o = obj(name, V[ids], [[r[v] for v in f] for f in fs], mat); g = o.vertex_groups.new(name='sleeve')
     for i, v in enumerate(ids): g.add([i], float(armed[v]), 'REPLACE')   # remembered through cutting, folding and reducing: a wide cuff hangs against the hip, but belongs to the arm
+    return o
+def unwrapped(o, keep):
+    """Give a piece made by part() the body's own unwrapping, which the skin pictures were made for."""
+    u = o.data.uv_layers.new(name='body'); k = 0
+    for f, t in zip(F, FT):
+        if keep[f].all():
+            for q in t: u.data[k].uv = UV[q]; k += 1
     return o
 def slice_(o, co, no, fill=False):
     """Cut away everything on the side the normal points to, leaving a clean edge."""
@@ -134,6 +149,36 @@ def boots(mat):
         elif v.co.z < .034: v.co += v.normal * .004
         v.co += v.normal * .0022 * math.sin(v.co.z * 210 + n3(v.co, 14) * 4) * st(.07, .10, v.co.z) * st(.19, .13, v.co.z)
     made.append(o); return o
+def combat(mat):
+    """High boots with a rubber sole, a stiff toe, laces and a padded cuff."""
+    top = ankle + .150; o = part('boots', share('footL', 'footR', 'shinL', 'shinR') > .5, mat); slice_(o, (0, 0, top), (0, 0, 1)); bm = bmesh.new(); bm.from_mesh(o.data); bmesh.ops.holes_fill(bm, edges=[e for e in bm.edges if e.is_boundary], sides=0); bmesh.ops.triangulate(bm, faces=bm.faces); bm.to_mesh(o.data); bm.free(); mod(o, 'DISPLACE', strength=.011, mid_level=0); apply(o); mod(o, 'REMESH', mode='VOXEL', voxel_size=.006); mod(o, 'SMOOTH', factor=.6, iterations=12); apply(o)
+    P_ = np.array([v.co for v in o.data.vertices])
+    for sg, q in ((1, 'R'), (-1, 'L')):
+        side = np.where(P_[:, 0] * sg > 0)[0]; Q = P_[side]; low = Q[Q[:, 2] < .05]; y0, y1 = low[:, 1].min(), low[:, 1].max(); ax = AT[f'foot{q}']
+        for i in side:
+            v = o.data.vertices[int(i)]; c = v.co; u = (c.y - y0) / (y1 - y0); toe = st(.62, .86, u) * (c.z < .12)
+            if c.z > .02: c.z = .02 + (c.z - .02) * (1 + .42 * toe)
+            c.z = max(c.z, .016); front = st(.30, .5, u) * st(.86, .74, u) if c.z < ankle + .02 else (c.y > ax[1] + .02)
+            mid = low[:, 0].mean() * (1 - st(.02, ankle, c.z)) + ax[0] * st(.02, ankle, c.z); lace = max(0, 1 - abs(c.x - mid) / .021) * front * st(top - .012, top - .03, c.z)
+            c += v.normal * (.0045 * lace ** .5 * (.55 + .45 * math.sin((c.z * 1.1 - c.y * .55) * 390)) if lace > 0 else 0)
+            c += v.normal * (.0035 * st(top - .034, top - .024, c.z) + .0016 * math.sin(c.z * 190 + n3(c, 13) * 4) * st(ankle - .02, ankle + .02, c.z) * (lace <= 0) + .0018 * st(.80, .82, u) * (c.z < .075))
+        # The sole follows the outline of the foot, with a heel
+        ring = []; ctr = np.array([low[:, 0].mean(), low[:, 1].mean()])
+        for k in range(40):
+            d = np.array([math.cos(k / 40 * 6.2832), math.sin(k / 40 * 6.2832)]); ring.append(ctr + d * 0 + max(((p[:2] - ctr) @ d, 0) for p in low)[0] * d)
+        ring = np.array(ring); ring = (ring + np.roll(ring, 1, 0) + np.roll(ring, -1, 0)) / 3; hull = [ctr + (r - ctr) * (1 + (-.002 + .010 * st(.70, .90, (r[1] - y0) / (y1 - y0))) / np.linalg.norm(r - ctr)) for r in ring]; v_, f_ = [], []
+        for z_, g_ in ((0., .985), (.004, 1.), (.017, 1.), (.021, .97)): v_ += [(ctr[0] + (p[0] - ctr[0]) * g_, ctr[1] + (p[1] - ctr[1]) * g_, z_ + (.009 * st(.30, .34, (p[1] - y0) / (y1 - y0)) * st(.56, .48, (p[1] - y0) / (y1 - y0)) if z_ < .01 else 0) + (.012 * st(.84, 1.02, (p[1] - y0) / (y1 - y0)) if z_ < .01 else 0)) for p in hull]
+        for r_ in range(3): f_ += [(r_ * 40 + k, r_ * 40 + (k + 1) % 40, r_ * 40 + 40 + (k + 1) % 40, r_ * 40 + 40 + k) for k in range(40)]
+        f_ += [tuple(range(39, -1, -1)), tuple(range(120, 160))]; s_ = outward(obj('sole', v_, f_, 'plastic')); s_['bone'] = f'foot{q}'; made.append(s_)
+    o.data.update(); made.append(o); return o
+def ribbon(points, width, mat, on, lift=.0025, name='chin'):
+    """A strap that lies on the nearest skin."""
+    from mathutils.bvhtree import BVHTree
+    t = BVHTree.FromObject(on, bpy.context.evaluated_depsgraph_get()); P = [Vector(p) for p in points]; seg = [P[i].lerp(P[i + 1], k / 8) for i in range(len(P) - 1) for k in range(8)] + [P[-1]]; hits = [t.find_nearest(p) for p in seg]; c_ = [h[0] + h[1] * lift for h in hits]; v, f = [], []
+    for _ in range(3): c_ = [c_[0]] + [(c_[i - 1] + c_[i] * 2 + c_[i + 1]) / 4 for i in range(1, len(c_) - 1)] + [c_[-1]]
+    for i, p in enumerate(c_): a = (c_[min(i + 1, len(c_) - 1)] - c_[max(0, i - 1)]).normalized(); n = hits[i][1]; sd = a.cross(n).normalized() * width / 2; v += [p - sd, p + sd, p + sd + n * .0025, p - sd + n * .0025]
+    for i in range(len(c_) - 1): f += [(i * 4 + k, i * 4 + (k + 1) % 4, i * 4 + 4 + (k + 1) % 4, i * 4 + 4 + k) for k in range(4)]
+    o = outward(obj(name, v, f, mat)); made.append(o); return o
 def lump(pos, size, mat, rot=(0, 0, 0), bevel=.012, puff=.004, name='pouch'):
     """A sewn pouch: a rounded box with slack cloth."""
     bpy.ops.mesh.primitive_cube_add(size=1); o = bpy.context.view_layer.objects.active; o.name = name; o['mat'] = mat; o.data.transform(Matrix.LocRotScale(Vector(pos), Matrix.Rotation(rot[2], 3, 'Z') @ Matrix.Rotation(rot[0], 3, 'X') @ Matrix.Rotation(rot[1], 3, 'Y'), Vector(size)))
@@ -155,6 +200,8 @@ def strap(points, width, mat, thick=.004, on=None):
             h = t.ray_cast(o_, d)
             if h[0] is not None and (best is None or h[3] > best[3]): best = h
         nm_ = d if best is None else (best[1] if best[1].dot(d) > 0 else -best[1]); nn.append(nm_.normalized()); p[:] = (best[0] if best else p) + nn[-1] * .004
+    if who == 'soldier':   # stiff webbing bridges the hollows
+        for _ in range(4): q_ = [p.copy() for p in seg]; [seg[i].__setitem__(slice(None), q_[i].lerp((q_[i - 1] + q_[i + 1]) / 2, .6)) for i in range(1, len(seg) - 1)]; nn = [nn[0]] + [((nn[i - 1] + nn[i] * 2 + nn[i + 1])).normalized() for i in range(1, len(nn) - 1)] + [nn[-1]]
     for i, p in enumerate(seg):
         t = (seg[min(i + 1, len(seg) - 1)] - seg[max(i - 1, 0)]).normalized(); sd = t.cross(nn[i]).normalized() * width / 2; nl = sd.cross(t).normalized(); nl = nl if nl.dot(nn[i]) > 0 else -nl; v += [p - sd, p + sd, p + sd + nl * thick, p - sd + nl * thick]
     for i in range(len(seg) - 1):
@@ -239,17 +286,49 @@ if who == 'yusuf':
     cap = lathe([(.001, .066), (.05, .066), (.082, .060), (.093, .046), (.094, .030), (.099, .030), (.110, .022), (.113, .008), (.108, -.006), (.098, -.010), (.092, -.002), (.090, .012)], 'felt', (hc.x, hc.y - .006, hc.z + .030), -.15, 56, .84, .06, 'cap'); cap['bone'] = 'head'
     loops = [Vector(wrist['L']) + Vector((0, 0, .0))]
 else:
-    trousers('camo', .032, grow=.10); jacket = coat('camo', .036, crotch - .045, .085, .07, .10); boots('blackleather')
-    vest = part('vest', share('chest', 'spine', 'hips') > .62, 'webbing'); slice_(vest, (0, 0, shoulder['R'][2] - .005), (0, 0, 1)); slice_(vest, (0, 0, waist + .015), (0, 0, -1)); loosen(vest, 26, .060, 1); mod(vest, 'SOLIDIFY', thickness=.012, offset=-1); apply(vest); made.append(vest)
-    for x in (-.115, -.04, .035, .11): pouch(x, waist + .10, (.070, .044, .145), 'webbing', 1, 'webbing')
-    pouch(-.09, waist + .27, (.10, .03, .07), 'webbing', 1); pouch(0, waist + .20, (.27, .11, .34), 'webbing', -1, 'webbing'); r_ = pouch(.105, waist + .275, (.052, .034, .12), 'plastic', 1)
-    for s_ in (-1, 1): strap([(s_ * .095, .2, waist + .30), (s_ * .10, .12, shoulder['R'][2] + .0), (s_ * .10, .0, shoulder['R'][2] + .05), (s_ * .10, -.2, waist + .33)], .055, 'webbing', .010, on=[jacket, vest])
-    strap([(-.2, 0, waist - .02), (-.13, .17, waist - .02), (0, .2, waist - .02), (.13, .17, waist - .02), (.2, 0, waist - .02), (.12, -.17, waist - .02), (0, -.2, waist - .02), (-.12, -.17, waist - .02), (-.2, 0, waist - .02)], .05, 'webbing', on=[jacket])
-    skin(None); eyes(); gloves('knit', True)
-    mask = part('mask', (share('head', 'neck') > .5) & ~((np.abs(V[:, 2] - ez) < .017) & (np.abs(V[:, 0]) < .058) & (V[:, 1] > AT['head'][1] + .04)), 'knit'); mod(mask, 'SMOOTH', factor=.5, iterations=7); mod(mask, 'DISPLACE', strength=.0065, mid_level=0); mod(mask, 'SUBSURF', levels=1); apply(mask); made.append(mask)
-    H = Vector((hc.x, hc.y - .004, hc.z + .024)); sh = lathe([(.001, .118), (.04, .114), (.078, .096), (.104, .062), (.115, .020), (.119, -.020), (.123, -.026), (.120, -.030), (.112, -.022), (.108, .01)], 'cover', H, -.05, 44, .90, .05, 'helmet'); band = lathe([(.1185, .004), (.1205, .005), (.1205, .026), (.1165, .027)], 'webbing', H, -.05, 44, .90, .03, 'band')
+    trousers('camo', .024, low=ankle + .125, grow=.085); jacket = coat('camo', .025, crotch - .015, .080, .06, .05); combat('blackleather')
+    for q in S2: helix(q, ankle + .132, ankle + .140, 1.08, .034, 'camo')   # the gathered cuff over the boot
+    tee = part('tee', (share('neck', 'chest', 'head') > .5) & (V[:, 2] > AT['neck'][2] - .06), 'knit'); slice_(tee, (0, AT['neck'][1], AT['neck'][2] + .028), (0, .35, 1)); mod(tee, 'DISPLACE', strength=.006, mid_level=0); mod(tee, 'SUBSURF', levels=1); apply(tee); made.append(tee)
+    vest = part('vest', share('chest', 'spine', 'hips') > .62, 'webbing'); slice_(vest, (0, 0, shoulder['R'][2] - .015), (0, 0, 1)); slice_(vest, (0, 0, waist + .03), (0, 0, -1)); loosen(vest, 26, .046, 1); mod(vest, 'SOLIDIFY', thickness=.012, offset=-1); apply(vest); made.append(vest)
+    for x in (-.105, -.035, .035): pouch(x, waist + .10, (.064, .040, .135), 'webbing', 1, 'webbing')
+    pouch(.112, waist + .105, (.066, .052, .105), 'webbing', 1, 'webbing'); pouch(-.085, waist + .27, (.095, .024, .070), 'webbing', 1); r_ = pouch(.105, waist + .265, (.050, .032, .125), 'plastic', 1); a_ = lump((.122, r_.data.vertices[0].co.y, waist + .40), (.007, .007, .17), 'plastic', (0, 0, 0), .002, 0, 'aerial'); a_['bone'] = 'chest'
+    # Small pack: body, lid, side pockets and a rolled sheet under it
+    pk = pouch(0, waist + .215, (.235, .100, .285), 'webbing', -1); py = min(v.co.y for v in pk.data.vertices); lid = lump((0, py + .052, waist + .345), (.225, .095, .062), 'webbing', (-.14, 0, 0), .020, .004, 'flap'); lid['bone'] = 'chest'
+    for s_ in (-1, 1): p_ = lump((s_ * .128, py + .056, waist + .175), (.040, .078, .150), 'webbing', (0, 0, 0), .014, .004, 'flap'); p_['bone'] = 'chest'; b_ = lump((s_ * .062, py - .001, waist + .235), (.026, .006, .22), 'webbing', (0, 0, 0), .002, 0, 'buckle'); b_['bone'] = 'chest'
+    fr = lump((0, py - .006, waist + .155), (.150, .030, .110), 'webbing', (0, 0, 0), .013, .004, 'flap'); fr['bone'] = 'chest'
+    bpy.ops.mesh.primitive_cylinder_add(vertices=28, radius=.044, depth=.29, rotation=(0, math.pi / 2, 0), location=(0, py + .058, waist + .045)); roll = bpy.context.view_layer.objects.active; bpy.ops.object.transform_apply(); roll.name = 'roll'; roll['mat'] = 'canvas'; roll['bone'] = 'chest'; mod(roll, 'BEVEL', width=.01, segments=2); mod(roll, 'SUBSURF', levels=2, subdivision_type='SIMPLE'); apply(roll)
+    for v in roll.data.vertices: v.co += v.normal * (n3(v.co, 24, 5) * .004)
+    roll.data.shade_smooth(); made.append(roll)
+    for s_ in (-1, 1): strap([(s_ * .095, .2, waist + .30), (s_ * .10, .12, shoulder['R'][2] + .0), (s_ * .10, .0, shoulder['R'][2] + .05), (s_ * .10, -.2, waist + .33)], .050, 'webbing', .010, on=[jacket, vest])
+    strap([(-.2, 0, waist - .02), (-.13, .17, waist - .02), (0, .2, waist - .02), (.13, .17, waist - .02), (.2, 0, waist - .02), (.12, -.17, waist - .02), (0, -.2, waist - .02), (-.12, -.17, waist - .02), (-.2, 0, waist - .02)], .048, 'webbing', on=[jacket])
+    can = lump((-.175, -.045, waist - .055), (.070, .105, .150), 'webbing', (0, 0, -.1), .024, .005, 'pouch'); can['bone'] = 'hips'
+    # Pistol on the right thigh, pads on both knees
+    th = Vector(AT['thighR']).lerp(Vector(AT['shinR']), .30); hs = lump((th.x + .098, th.y + .012, th.z), (.034, .092, .165), 'webbing', (0, .07, 0), .012, .002, 'holster'); hs['bone'] = 'thighR'; hg = lump((th.x + .102, th.y - .024, th.z + .098), (.026, .042, .075), 'plastic', (.35, .07, 0), .009, .001, 'butt'); hg['bone'] = 'thighR'
+    for q in S2:
+        k_ = Vector(AT[f'shin{q}']); kp = lump((k_.x, k_.y + .090, k_.z + .004), (.112, .046, .150), 'plastic', (0, 0, 0), .020, 0, 'knee'); kp['bone'] = f'shin{q}'
+        for v in kp.data.vertices: d = v.co - k_; v.co.y -= 7.5 * d.x * d.x + 1.2 * d.z * d.z; v.co += v.normal * (-.0022 * (abs(math.sin((v.co.z - k_.z) * 62)) > .93))
+        for dz in (-.052, .052): band_ = lathe([(.0735, -.012), (.0755, -.010), (.0755, .010), (.0735, .012)], 'webbing', (k_.x, k_.y + .004, k_.z + dz), 0, 28, 1., .03, 'kneestrap'); band_['bone'] = f'shin{q}'
+    gloves('knit', True)
+    # Three heads on the same neck: two bare faces and one behind a mask. Only one of them is ever shown
+    base = V; neck_ = st; H_ = share('head', 'neck'); up = np.array([st(AT['neck'][2] - .01, AT['neck'][2] + .055, z) for z in V[:, 2]])[:, None]; ey = {q: J(f'eye.{q}') for q in S2}; tops = []
+    for n_, d_ in enumerate([*FACES, np.zeros_like(V)]):
+        d_ = d_ - d_[(H_ > .5) & (V[:, 2] < AT['neck'][2] + .05)].mean(0); V = base + d_ * up; keep = (H_ > .5) & np.isin(np.arange(len(V)), body_v)
+        if n_ == 2: keep &= (np.abs(V[:, 2] - ez) < .034) & (V[:, 1] > AT['head'][1] + .02)
+        h_ = unwrapped(part('skin', keep, f'skin{min(n_, 1)}'), keep); mod(h_, 'SUBSURF', levels=2 if n_ < 2 else 1); apply(h_); h_['head'] = n_; h_['ez'] = float(J('eye.L')[2]); made.append(h_)
+        for q in S2:
+            c = J(f'eye.{q}'); bpy.ops.mesh.primitive_uv_sphere_add(segments=24, ring_count=16, radius=.0118, location=tuple(c), rotation=(math.pi / 2, 0, 0)); o = bpy.context.view_layer.objects.active; bpy.ops.object.transform_apply(); o['mat'] = 'eye'; o['bone'] = 'head'; o.name = 'eye'; o['c'] = tuple(map(float, c)); o['head'] = n_; o.data.shade_smooth(); made.append(o)
+        tops.append(V[body_v, 2].max())
+        if n_ < 2:
+            z_ = J('eye.L')[2]; hair = part('hair', (H_ > .5) & (V[:, 2] > z_ - .050 + np.clip((V[:, 1] - AT['head'][1] + .03) * 1.55, 0, .108)) & (V[:, 1] < AT['head'][1] + .085) & ~((np.abs(V[:, 0]) > .066) & (np.abs(V[:, 2] - z_ + .02) < .036) & (V[:, 1] > AT['head'][1] - .03)), 'hair'); loosen(hair, 3, .0035, 1); hair['head'] = n_; hair['bone'] = 'head'; made.append(hair)
+            for sx_ in (-1, 1): c_ = ribbon([(sx_ * .080, AT['head'][1] + .022, z_ + .030), (sx_ * .078, AT['head'][1] + .030, z_ - .030), (sx_ * .060, AT['head'][1] + .055, z_ - .082), (sx_ * .030, AT['head'][1] + .095, z_ - .116), (0, AT['head'][1] + .108, z_ - .122)], .014, 'webbing', h_); c_['head'] = n_
+    V = base; mask = part('mask', (share('head', 'neck') > .5) & ~((np.abs(V[:, 2] - ez) < .017) & (np.abs(V[:, 0]) < .058) & (V[:, 1] > AT['head'][1] + .04)), 'knit'); mod(mask, 'SMOOTH', factor=.5, iterations=7); mod(mask, 'DISPLACE', strength=.0065, mid_level=0); mod(mask, 'SUBSURF', levels=1); apply(mask); mask['head'] = 2; made.append(mask)
+    H = Vector((hc.x, hc.y - .004, hc.z + .022)); sh = lathe([(.001, .112), (.026, .1115), (.052, .107), (.074, .097), (.091, .081), (.103, .060), (.110, .038), (.1135, .014), (.1155, -.008), (.1175, -.024), (.1195, -.029), (.1195, -.033), (.1155, -.033), (.110, -.022), (.106, .01)], 'cover', H, -.05, 56, .90, .018, 'helmet')
+    for v in sh.data.vertices:   # brim over the eyes, cut away over the ears, slack in the cloth cover
+        d = v.co - H; a = math.atan2(d.x / .9, d.y); low_ = st(.02, -.03, d.z); v.co.z += low_ * (.010 * math.cos(a) ** 2 * (d.y > 0) + .016 * st(.75, .95, abs(math.sin(a))) - .022 * st(.6, 1., -math.cos(a))); v.co.y += low_ * .008 * max(0, math.cos(a)) ** 3; v.co += v.normal * (n3(v.co, 30, 2) * .0022 + .0012 * n3((v.co.x, v.co.y, v.co.z * .4), 75))
+    band = lathe([(.1150, .004), (.1175, .005), (.1165, .026), (.1125, .027)], 'webbing', H, -.05, 56, .90, .02, 'band')
     for o in (sh, band): o['bone'] = 'head'
-    for s_ in (-1, 1): e = lump((s_ * .102, AT['head'][1] + .012, hc.z - .035), (.022, .062, .075), 'cover', (0, 0, 0), .012, .001, 'ear'); e['bone'] = 'head'
+    mt = lump((0, H.y + .1115, H.z + .046), (.040, .016, .044), 'plastic', (.32, 0, 0), .006, 0, 'band'); mt['bone'] = 'head'
+    for s_ in (-1, 1): gl = lump((s_ * .032, H.y + .092, H.z + .080), (.066, .026, .040), 'plastic', (.75, 0, -s_ * .34), .013, 0, 'band'); gl['bone'] = 'head'; e = lump((s_ * .0905, AT['head'][1] + .010, hc.z - .045), (.030, .062, .074), 'plastic', (0, 0, 0), .016, .0006, 'ear'); e['bone'] = 'head'
 
 # ---- Finishes ----
 LOOKS = {  # scan or None, metres per tile, dark tone, light tone, roughness, bump
@@ -258,6 +337,9 @@ LOOKS = {  # scan or None, metres per tile, dark tone, light tone, roughness, bu
     'camo': ('denim_fabric', .24, (.050, .058, .060), (.190, .205, .205), .92, .35), 'webbing': ('hessian_230', .11, (.028, .031, .027), (.075, .080, .068), .9, .9), 'cover': ('denim_fabric', .2, (.050, .058, .060), (.190, .205, .205), .95, .5), 'knit': ('poly_wool_herringbone', .10, (.012, .013, .014), (.040, .042, .045), 1., 1.),
     'knitwool': ('poly_wool_herringbone', .09, (.045, .043, .036), (.125, .118, .098), 1., 1.),
     'plastic': (None, 1, (.010, .011, .011), (.020, .021, .021), .5, .2), 'skin': (None, 1, (.185, .092, .052), (.31, .168, .102), .58, .25), 'hair': (None, 1, (.010, .007, .005), (.058, .038, .026), .75, 1.4), 'eye': (None, 1, (.6, .56, .52), (.7, .66, .62), .12, 0)}
+LOOKS |= {'skin0': LOOKS['skin'], 'skin1': LOOKS['skin']}
+SUMMER = {'webbing': ((.040, .042, .024), (.118, .112, .066)), 'canvas': ((.060, .060, .034), (.165, .152, .092)), 'knit': ((.020, .021, .014), (.062, .060, .042))}
+SKINS = {'skin0': 'middleage_caucasian_male', 'skin1': 'young_asian_male'}   # photographs of skin from the MakeHuman system assets, CC0
 def finish(name):
     scan, metres, lo, hi, rough, bump = LOOKS[name]; m = bpy.data.materials.new('hi_' + name); m.use_nodes = True; t = m.node_tree; N, L = t.nodes.new, t.links.new; t.nodes.clear()
     def mth(op, a, b=0., clamp=False):
@@ -273,68 +355,100 @@ def finish(name):
         n = N('ShaderNodeTexNoise'); n.inputs['Scale'].default_value = scale; n.inputs['Detail'].default_value = detail; q = co
         if stretch: mp = N('ShaderNodeMapping'); mp.inputs['Scale'].default_value = stretch; L(co, mp.inputs[0]); q = mp.outputs[0]
         L(q, n.inputs['Vector']); return n.outputs[0]
-    ao = N('ShaderNodeAttribute'); ao.attribute_name = 'AO'; floor = {'eye': .5, 'skin': .22}.get(name, .40)   # cloth that is covered at rest shows when he lifts an arm or a knee
+    ao = N('ShaderNodeAttribute'); ao.attribute_name = 'AO'; floor = {'eye': .5, 'skin': .22, 'skin0': .30, 'skin1': .30}.get(name, .40)   # cloth that is covered at rest shows when he lifts an arm or a knee
     ao = mth('ADD', mth('MULTIPLY', ao.outputs['Fac'], 1.06 - floor), floor, True); geo = N('ShaderNodeNewGeometry'); z = N('ShaderNodeSeparateXYZ'); L(geo.outputs['Position'], z.inputs[0]); big, mid, fine = noise(6), noise(28), noise(210, 3)
     if scan:
         im = bpy.data.images.load(f'{TX}{scan}/diff.jpg', check_existing=True); ti = N('ShaderNodeTexImage'); ti.image = im; ti.projection = 'BOX'; ti.projection_blend = .25; mp = N('ShaderNodeMapping'); mp.inputs['Scale'].default_value = (1 / metres,) * 3; L(co, mp.inputs[0]); L(mp.outputs[0], ti.inputs[0]); bw = N('ShaderNodeRGBToBW'); L(ti.outputs[0], bw.inputs[0]); px = np.empty(len(im.pixels), np.float32); im.pixels.foreach_get(px); g = px.reshape(-1, 4)[::97, :3] @ np.array([.21, .72, .07]); a_, b_ = np.percentile(g, (4, 96)); weave = mth('DIVIDE', mth('SUBTRACT', bw.outputs[0], float(a_)), float(b_ - a_), True)
     else: weave = fine
     if name == 'hair': weave = noise(150, 3, (1, 1, .12))
     tone = mth('ADD', mth('MULTIPLY', weave, .62), mth('MULTIPLY', mth('SUBTRACT', big, .32), .85), True); col = mix(tone, lo, hi)
-    if name in ('camo', 'cover'):   # fictional winter pattern: soft-edged shards of three greys
-        v1 = noise(9, 2, (1, 1, .55)); v2 = noise(13, 2, (.6, 1, 1.3)); sharp = lambda v, a: mth('MULTIPLY', mth('SUBTRACT', v, a), 22., True); pat = mix(sharp(v1, .53), (.215, .226, .226), (.082, .092, .095)); pat = mix(sharp(v2, .60), pat, (.036, .042, .043)); shade_ = mth('MULTIPLY_ADD' if False else 'ADD', mth('MULTIPLY', weave, .35), .72); vm = N('ShaderNodeVectorMath'); vm.operation = 'SCALE'; L(pat, vm.inputs[0]); L(shade_, vm.inputs['Scale']); col = vm.outputs[0]
+    def by_season(winter, summer):   # 0 winter, 1 summer
+        q = N('ShaderNodeValue'); seasons.append(q); q.outputs[0].default_value = 0; return mix(q.outputs[0], winter, summer)
+    if name in ('camo', 'cover'):   # fictional pattern: soft-edged shards. Three greys for snow; lichen, moss and slate for summer
+        v1 = noise(9, 2, (1, 1, .55)); v2 = noise(13, 2, (.6, 1, 1.3)); v3 = noise(15, 1, (1.5, 1.2, .35)); sharp = lambda v, a: mth('MULTIPLY', mth('SUBTRACT', v, a), 22., True); shade_ = mth('ADD', mth('MULTIPLY', weave, .35), .72)
+        pat = by_season(mix(sharp(v2, .60), mix(sharp(v1, .53), (.215, .226, .226), (.082, .092, .095)), (.036, .042, .043)), mix(sharp(v2, .60), mix(sharp(v3, .57), mix(sharp(v1, .52), (.128, .132, .092), (.070, .082, .056)), (.176, .172, .132)), (.030, .036, .032))); vm = N('ShaderNodeVectorMath'); vm.operation = 'SCALE'; L(pat, vm.inputs[0]); L(shade_, vm.inputs['Scale']); col = vm.outputs[0]
+    elif name in SUMMER and who == 'soldier': col = by_season(col, mix(tone, *SUMMER[name]))
+    if name in SKINS:
+        import glob; im = bpy.data.images.load(sorted(glob.glob(f'{ROOT}/assets/source/mhsystem/pack/**/{SKINS[name]}/*diffuse*.png', recursive=True))[0], check_existing=True); ti = N('ShaderNodeTexImage'); ti.image = im; uv = N('ShaderNodeUVMap'); uv.uv_map = 'body'; L(uv.outputs[0], ti.inputs[0]); photo = ti.outputs[0]
+        bw = N('ShaderNodeRGBToBW'); L(photo, bw.inputs[0]); weave = mth('ADD', mth('MULTIPLY', bw.outputs[0], 2.2), mth('MULTIPLY', noise(900, 2), .25)); vm = N('ShaderNodeVectorMath'); vm.operation = 'MULTIPLY'; L(photo, vm.inputs[0]); vm.inputs[1].default_value = (.80, .74, .70); col = vm.outputs[0]
+        rel = N('ShaderNodeAttribute'); rel.attribute_name = 'from_eye'; r_ = N('ShaderNodeSeparateXYZ'); L(rel.outputs['Vector'], r_.inputs[0]); ax = mth('ABSOLUTE', r_.outputs[0]); hz = r_.outputs[2]; soft = lambda v, a, b: mth('DIVIDE', mth('SUBTRACT', v, a), b - a, True)
+        arch = mth('SUBTRACT', mth('SUBTRACT', hz, .0195), mth('MULTIPLY', mth('SUBTRACT', .0009, mth('MULTIPLY', mth('SUBTRACT', ax, .036), mth('SUBTRACT', ax, .036))), 5.)); hairs = noise(1500, 2, (.35, 1, 1)); thick = mth('SUBTRACT', .0060, mth('MULTIPLY', soft(ax, .030, .058), .0040))
+        brow = mth('MULTIPLY', mth('MULTIPLY', mth('MULTIPLY', mth('SUBTRACT', thick, mth('ABSOLUTE', arch)), 360., True), soft(ax, .0125, .0200)), mth('MULTIPLY', soft(ax, .060, .052), mth('ADD', .35, mth('MULTIPLY', soft(hairs, .38, .62), .65)))); front = N('ShaderNodeAttribute'); front.attribute_name = 'front'
+        jaw = N('ShaderNodeAttribute'); jaw.attribute_name = 'beard'; stub = mth('MULTIPLY', jaw.outputs['Fac'], mth('ADD', .22, mth('MULTIPLY', soft(noise(1300, 1), .50, .70), .55)))
+        col = mix(mth('MULTIPLY', mth('MULTIPLY', brow, front.outputs['Fac']), .92), col, (.016, .010, .007)); col = mix(mth('MULTIPLY', stub, .62 if name == 'skin0' else .30), col, (.030, .022, .018))
+        at = N('ShaderNodeAttribute'); at.attribute_name = 'red'; col = mix(mth('MULTIPLY', at.outputs['Fac'], .30, True), col, (.36, .11, .075))
     if name == 'skin':
         at = N('ShaderNodeAttribute'); at.attribute_name = 'red'; col = mix(mth('MULTIPLY', at.outputs['Fac'], .75, True), col, (.36, .10, .065)); at = N('ShaderNodeAttribute'); at.attribute_name = 'dark'; col = mix(mth('MULTIPLY', at.outputs['Fac'], mth('ADD', mth('MULTIPLY', noise(420, 2, (1, 1, .3)), .9), .35), True), col, (.012, .008, .006))
     if name == 'eye':
         at = N('ShaderNodeAttribute'); at.attribute_name = 'iris'; col = mix(mth('MULTIPLY', mth('SUBTRACT', at.outputs['Fac'], .30), 9., True), col, (.055, .026, .012)); col = mix(mth('MULTIPLY', mth('SUBTRACT', at.outputs['Fac'], .84), 12., True), col, (.002, .002, .002))
     dirt = mth('MULTIPLY', mth('SUBTRACT', mth('ADD', mth('MULTIPLY', z.outputs[2], -1.35), mth('MULTIPLY', mid, 1.1)), .02), 1.5, True)   # mud and dust climb from the ground
-    if name not in ('eye', 'hair'): col = mix(mth('MULTIPLY', dirt, .42), col, (.105, .083, .060))
+    if name not in ('eye', 'hair', *SKINS): col = mix(mth('MULTIPLY', dirt, .42), col, (.105, .083, .060))
     if name in ('oldleather', 'canvas', 'webbing', 'blackleather'): col = mix(mth('MULTIPLY', mth('SUBTRACT', mid, .60), 2.6, True), col, tuple(min(1, c * 1.7) for c in hi))
     sh = N('ShaderNodeVectorMath'); sh.operation = 'SCALE'; L(col, sh.inputs[0]); L(ao, sh.inputs['Scale']); orm = N('ShaderNodeCombineColor'); L(ao, orm.inputs[0]); L(mth('ADD', mth('MULTIPLY', big, .14), rough - .07, True), orm.inputs[1]); orm.inputs[2].default_value = 0
     bp = N('ShaderNodeBump'); bp.inputs['Strength'].default_value = min(1, bump); bp.inputs['Distance'].default_value = .0012 if scan else .0007; L(weave, bp.inputs['Height'])
     if name in ('shirt', 'trouser', 'shawl', 'camo', 'cover', 'knit', 'mask'):   # hanging folds and creases finer than the simulated cloth
         fd = N('ShaderNodeTexNoise'); fd.inputs['Scale'].default_value = 13; fd.inputs['Detail'].default_value = 3; fd.inputs['Distortion'].default_value = 1.1; mp = N('ShaderNodeMapping'); mp.inputs['Scale'].default_value = (1, 1, .30); L(co, mp.inputs[0]); L(mp.outputs[0], fd.inputs['Vector']); rid = mth('ABSOLUTE', mth('SUBTRACT', fd.outputs[0], .5)); b2 = N('ShaderNodeBump'); b2.inputs['Strength'].default_value = .75 if name != 'shawl' else .5; b2.inputs['Distance'].default_value = .030; L(rid, b2.inputs['Height']); L(b2.outputs[0], bp.inputs['Normal'])
     e, d, o = N('ShaderNodeEmission'), N('ShaderNodeBsdfDiffuse'), N('ShaderNodeOutputMaterial'); L(bp.outputs[0], d.inputs['Normal']); return m, sh.outputs[0], orm.outputs[0], e, d, o
-fin = {n: finish(n) for n in {o['mat'] for o in made}}
+seasons = []; fin = {n: finish(n) for n in {o['mat'] for o in made}}
 for o in made:
     o.data.materials.clear(); o.data.materials.append(fin[o['mat']][0]); act(o); P_ = np.array([v.co for v in o.data.vertices])
     if o['mat'] == 'skin':   # cold nose, cheeks and lips; brows and stubble
         z0 = ez; f_ = P_[:, 1] > AT['head'][1] + .05; g = lambda x, z, sx, sz: np.exp(-(((np.abs(P_[:, 0]) - x) / sx) ** 2 + ((P_[:, 2] - z0 - z) / sz) ** 2)) * f_
         red = g(0, -.042, .014, .014) * .8 + g(.042, -.045, .02, .016) * .5 + g(0, -.074, .022, .006) * .9; dark = np.clip(g(.034, .021, .022, .0055) * 1.9, 0, 1) + np.clip(g(.026, .004, .016, .0035), 0, 1) * .4
         for n_, a_ in (('red', red), ('dark', np.clip(dark, 0, 1))): o.data.attributes.new(n_, 'FLOAT', 'POINT').data.foreach_set('value', a_.astype(np.float32))
+    if o['mat'] in SKINS:
+        d_ = P_ - np.array([0, AT['head'][1], o['ez']]); f_ = np.clip((d_[:, 1] - .03) / .03, 0, 1); a_ = np.abs(d_[:, 0]); lip = np.exp(-((d_[:, 0] / .024) ** 2 + ((d_[:, 2] + .0755) / .0075) ** 2)); g = lambda x, z, sx, sz: np.exp(-(((a_ - x) / sx) ** 2 + ((d_[:, 2] - z) / sz) ** 2)) * f_
+        beard_ = np.clip((-.046 - .010 * np.clip((a_ - .02) / .03, 0, 1) - d_[:, 2]) / .012, 0, 1) * np.clip((d_[:, 2] + .135) / .02, 0, 1) * np.clip((d_[:, 1] - .005) / .025, 0, 1) * (1 - np.clip(lip * 1.6, 0, 1))
+        for n_, q_ in (('front', f_), ('beard', beard_), ('red', g(0, -.042, .014, .014) * .8 + g(.042, -.045, .02, .016) * .6 + g(.078, -.01, .012, .03) * .6)): o.data.attributes.new(n_, 'FLOAT', 'POINT').data.foreach_set('value', np.clip(q_, 0, 1).astype(np.float32))
+        o.data.attributes.new('from_eye', 'FLOAT_VECTOR', 'POINT').data.foreach_set('vector', d_.astype(np.float32).ravel())
     if o['mat'] == 'eye': c = np.array(o['c']); d_ = (P_ - c) / .0118; o.data.attributes.new('iris', 'FLOAT', 'POINT').data.foreach_set('value', np.clip((d_[:, 1] - .80) / .2, 0, 1).astype(np.float32))
 bpy.data.objects.remove(body); sc.render.engine = 'CYCLES'; sc.world = bpy.data.worlds.new('w'); sc.world.light_settings.distance = .16
 for o in made:
     for m in list(o.modifiers): o.modifiers.remove(m)
     c = o.data.color_attributes.new('AO', 'FLOAT_COLOR', 'POINT'); o.data.color_attributes.active_color = c
     t = o.data.materials[0].node_tree; out_ = [n for n in t.nodes if n.type == 'OUTPUT_MATERIAL'][0]; t.links.new(fin[o['mat']][4].outputs[0], out_.inputs[0])
-sc.cycles.samples = 12 if DRAFT else 32; act(*made); bpy.ops.object.bake(type='AO', target='VERTEX_COLORS')
+sc.cycles.samples = 12 if DRAFT else 32
+for n_ in sorted({o.get('head', 0) for o in made}):
+    for o in made: o.hide_render = o.get('head', n_) != n_
+    act(*[o for o in made if o.get('head', 0) == n_]); bpy.ops.object.bake(type='AO', target='VERTEX_COLORS')
 print('LAYERS', [(o.name, len(o.data.vertices)) for o in made])
 if LOOK:   # quick pictures of the detailed version, before anything is reduced
     for m, b, r, e, d, o in fin.values(): t = m.node_tree; t.links.new(b, d.inputs[0]); t.links.new(d.outputs[0], o.inputs[0])
     bpy.ops.wm.save_as_mainfile(filepath=f'{ROOT}/assets/source/work/{who}.blend')
     sun = bpy.data.objects.new('s', bpy.data.lights.new('s', 'SUN')); sun.data.energy = 3.2; sun.data.angle = .02; sun.rotation_euler = (.9, 0, 2.6); sc.collection.objects.link(sun); sc.world.use_nodes = True; bg = sc.world.node_tree.nodes['Background'].inputs[0]; bg.default_value = (.42, .48, .58, 1)
     cam = bpy.data.objects.new('c', bpy.data.cameras.new('c')); cam.data.type = 'ORTHO'; sc.collection.objects.link(cam); sc.camera = cam; sc.view_settings.view_transform = 'AgX'; sc.cycles.samples = 12; sc.render.resolution_x, sc.render.resolution_y = 420, 760
-    for k, (d, z, s_) in enumerate((((0, 1, .06), .9, 1.95), ((-.75, .7, .1), .9, 1.95), ((.1, -1, .1), .9, 1.95), ((-.4, 1, .05), 1.58, .56))):
+    for q in seasons: q.outputs[0].default_value = 1
+    for k, (d, z, s_, n_) in enumerate((((0, 1, .06), .9, 1.95, 0), ((-.75, .7, .1), .9, 1.95, 1), ((.1, -1, .1), .9, 1.95, 2), ((-.4, 1, .05), 1.62, .42, 0), ((.5, 1, .02), 1.62, .42, 1), ((.9, .5, .3), .2, .6, 0))):
+        for o in made: o.hide_render = o.get('head', n_) != n_
         d = Vector(d).normalized(); cam.data.ortho_scale = s_; cam.location = Vector((0, 0, z)) + d * 4; cam.rotation_euler = d.to_track_quat('Z', 'Y').to_euler(); sc.render.filepath = f'{ROOT}/assets/source/work/{who}_{k}.png'; bpy.ops.render.render(write_still=True)
     sys.exit()
 
 # ---- Reduce, unwrap together, bake, skin ----
-BUDGET = {'yusuf': 15000, 'soldier': 8500}[who]; PART = {'coat': 1.5, 'trousers': .9, 'shawl': 1.5, 'skin': 1.6, 'boots': .7, 'vest': .8, 'mask': 1., 'beard': .9, 'cap': .7, 'helmet': .7}; size = 1024 if DRAFT or who == 'soldier' else 2048; lows = []
-if who == 'soldier':   # the mask hides nearly all of the face
-    k = [o for o in made if o.name.startswith('skin')][0]; bm = bmesh.new(); bm.from_mesh(k.data); bmesh.ops.delete(bm, geom=[v for v in bm.verts if v.co.z > shoulder['R'][2] - .02 and abs(v.co.x) < .2 and not (abs(v.co.z - ez) < .034 and v.co.y > AT['head'][1] + .02)], context='VERTS'); bm.to_mesh(k.data); bm.free()
-want = {o: PART.get(o.name.split('.')[0], .22) * len(o.data.vertices) ** .25 for o in made}; tot = sum(want.values())
+BUDGET = {'yusuf': 15000, 'soldier': 9800}[who]; PART = {'coat': 1.5, 'trousers': .9, 'shawl': 1.5, 'skin': 1.6, 'boots': .7, 'vest': .8, 'mask': 1., 'beard': .9, 'cap': .7, 'helmet': .7}; size = 1024 if DRAFT else 2048; lows = []
+want = {o: PART.get(o.name.split('.')[0], .22) * len(o.data.vertices) ** .25 for o in made if 'head' not in o}; tot = sum(want.values()); HEAD = {'skin': 1500, 'hair': 260, 'eye': 90, 'chin': 60, 'mask': 760}
 for o in made:
+    if 'head' in o: want[o] = (HEAD[o.name.split('.')[0]] if not (o['head'] == 2 and o.name.startswith('skin')) else 260) * tot / BUDGET
     l = o.copy(); l.data = o.data.copy(); sc.collection.objects.link(l); n = sum(len(p.vertices) - 2 for p in l.data.polygons); mod(l, 'TRIANGULATE'); mod(l, 'DECIMATE', ratio=min(1, BUDGET * want[o] / tot / n)); apply(l); l.data.materials.clear(); l['hi'] = o.name; lows.append(l)
     for a_ in list(l.data.color_attributes): l.data.color_attributes.remove(a_)
-    while l.data.uv_layers: l.data.uv_layers.remove(l.data.uv_layers[0])
-    l.data.uv_layers.new(name='UVMap'); l.data.shade_smooth()
-act(*lows); bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.uv.smart_project(angle_limit=math.radians(66), island_margin=0, area_weight=.3); bpy.ops.uv.select_all(action='SELECT'); bpy.ops.uv.average_islands_scale(); bpy.ops.uv.pack_islands(margin=.003, rotate=True); bpy.ops.object.mode_set(mode='OBJECT')
+    if 'body' in l.data.uv_layers: l.data.uv_layers['body'].name = 'UVMap'; l['kept'] = 1   # a face keeps the unwrapping its picture was made for, so no seam crosses it
+    else:
+        while l.data.uv_layers: l.data.uv_layers.remove(l.data.uv_layers[0])
+        l.data.uv_layers.new(name='UVMap')
+    l.data.shade_smooth()
+act(*[l for l in lows if 'kept' not in l]); bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.uv.smart_project(angle_limit=math.radians(66), island_margin=0, area_weight=.3); bpy.ops.object.mode_set(mode='OBJECT')
+act(*lows); bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.uv.select_all(action='SELECT'); bpy.ops.uv.average_islands_scale(); bpy.ops.object.mode_set(mode='OBJECT')
+for l in lows:   # a face is looked at more closely than a sleeve
+    k_ = 2.6 if 'kept' in l and l['head'] < 2 else 2. if 'head' in l and l.name.startswith('eye') else 1.
+    if k_ > 1:
+        u_ = l.data.uv_layers['UVMap'].data; a_ = np.empty(len(u_) * 2, np.float32); u_.foreach_get('uv', a_); u_.foreach_set('uv', a_ * k_)
+act(*lows); bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.uv.select_all(action='SELECT'); bpy.ops.uv.pack_islands(margin=.003, rotate=True); bpy.ops.object.mode_set(mode='OBJECT')
 final = bpy.data.materials.new(who); final.use_nodes = True; t = final.node_tree; pb = t.nodes['Principled BSDF']; tn = t.nodes.new('ShaderNodeTexImage')
 for l in lows: l.data.materials.append(final)
 rb = sc.render.bake; rb.use_selected_to_active = True; rb.cage_extrusion = .012; rb.max_ray_distance = .03; rb.margin = 6; rb.use_clear = False; sc.cycles.samples = 4; imgs = {}
-for kind in ('base', 'orm', 'normal'):
-    im = bpy.data.images.new(f'{who}_{kind}', size, size); im.colorspace_settings.name = 'sRGB' if kind == 'base' else 'Non-Color'; im.generated_color = (.5, .5, 1, 1) if kind == 'normal' else (1, .9, 0, 1) if kind == 'orm' else (.20, .17, .13, 1); imgs[kind] = im; tn.image = im; t.nodes.active = tn
-    for m, b, r, e, d, o in fin.values(): q = m.node_tree; (q.links.new(d.outputs[0], o.inputs[0]) if kind == 'normal' else (q.links.new(b if kind == 'base' else r, e.inputs[0]), q.links.new(e.outputs[0], o.inputs[0])))
+for kind in ('base', *(('summer',) if who == 'soldier' else ()), 'orm', 'normal'):
+    for q in seasons: q.outputs[0].default_value = kind == 'summer'
+    im = bpy.data.images.new(f'{who}_{kind}', size, size); im.colorspace_settings.name = 'sRGB' if kind in ('base', 'summer') else 'Non-Color'; im.generated_color = (.5, .5, 1, 1) if kind == 'normal' else (1, .9, 0, 1) if kind == 'orm' else (.20, .17, .13, 1); imgs[kind] = im; tn.image = im; t.nodes.active = tn
+    for m, b, r, e, d, o in fin.values(): q = m.node_tree; (q.links.new(d.outputs[0], o.inputs[0]) if kind == 'normal' else (q.links.new(b if kind in ('base', 'summer') else r, e.inputs[0]), q.links.new(e.outputs[0], o.inputs[0])))
     for l in lows:
         h = bpy.data.objects[l['hi']]
         for x in lows + made: x.hide_render = x not in (l, h)
@@ -361,7 +475,7 @@ for l in lows:
         for i in np.argsort(-q)[:4]:
             if q[i] > .02: g[BONES[i]].add([v.index], float(q[i]), 'REPLACE')
 # The helmet stays a piece of its own: a round can take it off
-hats = [l for l in lows if l['hi'].split('.')[0] in ('helmet', 'band')]; names = [(who, [l for l in lows if l not in hats])] + ([('helmet', hats)] if hats else []); bodies = []
+hats = [l for l in lows if l['hi'].split('.')[0] in ('helmet', 'band')]; heads = [[l for l in lows if l.get('head') == n_] for n_ in range(3)]; names = [(who, [l for l in lows if l not in hats and 'head' not in l])] + ([('helmet', hats)] if hats else []) + [(f'head{n_}', h_) for n_, h_ in enumerate(heads) if h_]; bodies = []
 for name, ps in names: act(*ps); (bpy.ops.object.join() if len(ps) > 1 else None); man = bpy.context.view_layer.objects.active; bodies.append(man); man['final'] = name
 [bpy.data.objects.remove(o) for o in made]
 for man in bodies: man.name = man.data.name = man['final']
@@ -371,4 +485,5 @@ for b in BONES: e = arm.data.edit_bones.new(b); e.head = Vector(AT[b]); e.tail =
 bpy.ops.object.mode_set(mode='OBJECT')
 for man in bodies: man.parent = arm; mod(man, 'ARMATURE', object=arm)
 act(*bodies, arm)
+if 'summer' in imgs: im = imgs['summer']; im.filepath_raw = f'{ROOT}/assets/people/soldier_summer.webp'; im.file_format = 'WEBP'; im.save(quality=87)
 bpy.ops.export_scene.gltf(filepath=f'{ROOT}/assets/people/{who}.glb', use_selection=True, export_yup=True, export_animations=False, export_image_format='WEBP', export_image_quality=86, export_skins=True, export_vertex_color='NONE'); print('PERSON', who, [(m.name, sum(len(p.vertices) - 2 for p in m.data.polygons)) for m in bodies], 'tris')

@@ -1,5 +1,5 @@
 import type { Bus } from '../core/bus';
-import type { Rng } from '../core/rng';
+import { Rng } from '../core/rng';
 import { tuning } from '../config/tuning';
 import type { Bullet, Bullets } from '../sim/ballistics';
 import type { Foliage } from '../sim/foliage';
@@ -11,16 +11,16 @@ import type { HitVolume, HitVolumes } from '../sim/volumes';
 import { newHit, PLAYER, type GuardState, type SimEvents, type StaticWorld } from '../sim/world';
 import { angle, flat, Guard, yawTo, type Duty, type GuardSpec, type Report } from './guard';
 import type { Nav } from './nav';
+import { howFar, theDoor, Tongue, ways, type Cue, type Words } from './lines';
 import { carries, clear, look, sightRate, zoneOf, type Look } from './senses';
 
 export interface GuardDeps { world: StaticWorld; nav: Nav; bus: Bus<SimEvents>; rng: Rng; bullets: Bullets; volumes: HitVolumes; player: Player; lights: Lights; tracks: Tracks; leaves: Foliage }
 /** `name` is what a door leads to. */
 export interface Evidence { kind: 'body' | 'lamp' | 'wire' | 'door'; ref: number; pos: V3; known: boolean; name?: string }
 
-const WINDS = ['north', 'north-west', 'west', 'south-west', 'south', 'south-east', 'east', 'north-east'];
-const compass = (from: V3, to: V3): string => WINDS[Math.round(((yawTo(from, to) + Math.PI * 2) % (Math.PI * 2)) / (Math.PI / 4)) % 8]!;
+const winds = (from: V3, to: V3): number => Math.round(((yawTo(from, to) + Math.PI * 2) % (Math.PI * 2)) / (Math.PI / 4)) % 8;
+const compass = (from: V3, to: V3): string => ways[winds(from, to)]!.toLowerCase();
 const calm = (s: GuardState): boolean => s === 'Routine' || s === 'Uneasy' || s === 'Curious';
-const pick = <T>(rng: Rng, l: readonly T[]): T => l[Math.floor(rng.next() * l.length)]!;
 
 /** All soldiers of one level: what they notice, what they tell each other, and what they do about it. */
 export class Guards {
@@ -39,6 +39,7 @@ export class Guards {
   private quiet: { g: Guard; t: number; asked: boolean } | null = null;
   private chat: { lines: string[]; a: Guard; b: Guard; i: number; t: number } | null = null; private chatN = 0; private chatT = 8;
   private gaze: Look = { share: 0, zone: 0, dist: 0 }; private hit = newHit(); private light = 1;
+  private tongue = new Tongue(new Rng(77)); private lastCue = new Map<Cue, number>(); private searchT = 6; private idleT = 12; private overT = -1e9;
   private a = v3(); private b = v3(); private dir = v3(); private off: (() => void)[] = [];
 
   constructor(private d: GuardDeps, specs: readonly GuardSpec[], alarms: readonly V3[] = []) {
@@ -55,7 +56,7 @@ export class Guards {
   }
 
   reset(): void {
-    this.clock = 0; this.evidence.length = 0; this.alarm.on = false; this.alarm.t = 0; this.net.t = -1e9; this.deadT = -1e9; this.opened = false; this.quiet = null; this.chat = null; this.chatT = 8;
+    this.clock = 0; this.evidence.length = 0; this.alarm.on = false; this.alarm.t = 0; this.net.t = -1e9; this.deadT = -1e9; this.opened = false; this.quiet = null; this.chat = null; this.chatT = 8; this.lastCue.clear(); this.searchT = 6; this.idleT = 12; this.overT = -1e9;
     this.roll = { t: tuning.guard.rollCall, i: -1, next: 0, missing: [] };
     for (const g of this.list) g.reset();
   }
@@ -89,7 +90,7 @@ export class Guards {
     }
     if (this.alarm.on) { this.alarm.t += dt; if (this.alarm.t > 75 && !this.hunted) { this.alarm.on = false; this.d.bus.emit('alarm', { on: false, pos: this.alarm.spots[0] ?? v3() }); } }
     if (!this.hunted) this.opened = false;
-    this.converse(dt);
+    this.converse(dt); this.mutter(dt);
   }
 
   // ---- Senses ----
@@ -109,8 +110,8 @@ export class Guards {
     }
     if (g.state === 'Investigating' && rate > 0 && g.detect >= t.investigate) { this.remember(g, p.pos, 2); if (g.goal && flat(g.goal, g.known) > 3) g.stop(); return; }
     if (!calm(g.state) || rate <= 0) return;
-    if (g.detect >= t.investigate) { this.remember(g, p.pos, 3); this.say(g, pick(this.d.rng, ['Someone there?', 'Hey. Who is that?', 'I saw something move.'])); this.enter(g, 'Investigating', `Half saw a figure ${l.dist.toFixed(0)} m to the ${compass(g.pos, p.pos)}`); }
-    else if (g.detect >= t.curious && g.state !== 'Curious') { this.remember(g, p.pos, 5); this.enter(g, 'Curious', `Movement ${compass(g.pos, p.pos)}, not sure`); }
+    if (g.detect >= t.investigate) { this.remember(g, p.pos, 3); this.bark(g, 'seen'); this.enter(g, 'Investigating', `Half saw a figure ${l.dist.toFixed(0)} m to the ${compass(g.pos, p.pos)}`); }
+    else if (g.detect >= t.curious && g.state !== 'Curious') { this.remember(g, p.pos, 5); this.enter(g, 'Curious', `Movement ${compass(g.pos, p.pos)}, not sure`); if (this.tongue.chance(0.6)) this.bark(g, 'curious'); }
   }
 
   private hear(g: Guard, at: V3, radius: number, cause: string, dir?: V3): void {
@@ -130,12 +131,12 @@ export class Guards {
     }
     this.remember(g, at, d * t.guess);
     if (shot) {
-      g.scared = true; if (calm(g.state) || g.state === 'Investigating') { this.enter(g, 'Searching', `Heard a shot, about ${Math.round(d / 10) * 10} m ${compass(g.pos, at)}`); this.say(g, pick(this.d.rng, cause === 'blast' ? ['Explosion! Get down!', 'That was a grenade!', 'What just went off?'] : ['Shot fired! Eyes open!', 'That was a rifle!', 'Shot! Spread out!']), true); }
+      g.scared = true; if (calm(g.state) || g.state === 'Investigating') { this.enter(g, 'Searching', `Heard a shot, about ${Math.round(d / 10) * 10} m ${compass(g.pos, at)}`); this.bark(g, cause === 'blast' ? 'bang' : 'shot', {}, true); }
       this.report(g, 'shots'); return;
     }
     g.detect = Math.min(0.92, g.detect + loud * 0.25); g.heardN += loud > 0.5 ? 2 : 1;
     if (!calm(g.state)) { if (g.state === 'Investigating' && g.heardN > 2) g.stop(); return; }
-    if (g.heardN >= 5 || loud > 0.62) { this.say(g, pick(this.d.rng, cause === 'buzzing' ? ['Something is buzzing up there.', 'Do you hear that? Like a wasp.', 'One of our drones?'] : ['What was that?', 'Did you hear that?', 'Hello?'])); this.enter(g, 'Investigating', `Heard ${cause === 'step' ? 'footsteps' : cause} ${d.toFixed(0)} m ${compass(g.pos, at)}`); }
+    if (g.heardN >= 5 || loud > 0.62) { this.bark(g, cause === 'buzzing' ? 'buzz' : 'heard'); this.enter(g, 'Investigating', `Heard ${cause === 'step' ? 'footsteps' : cause} ${d.toFixed(0)} m ${compass(g.pos, at)}`); }
     else if (g.state !== 'Curious' && (g.heardN >= 3 || loud > 0.5 || cause !== 'step')) this.enter(g, 'Curious', `Heard ${cause === 'step' ? 'a step' : cause} ${d.toFixed(0)} m ${compass(g.pos, at)}`);
   }
 
@@ -153,7 +154,7 @@ export class Guards {
       if (!known || known.known || d > t.bodySight || !zoneOf(g, o.pos, false)) continue;
       const lit = this.d.lights.at(set(this.b, o.pos.x, o.pos.y + 0.3, o.pos.z)); if (d > t.bodySight * Math.max(0.25, lit)) continue;
       if (!clear(this.d.world, this.a, this.b)) continue;
-      known.known = true; g.scared = true; this.remember(g, o.pos, 0); this.say(g, pick(this.d.rng, [`Man down! It's ${o.spec.name}!`, `${o.spec.name}! He's dead!`]), true);
+      known.known = true; g.scared = true; this.remember(g, o.pos, 0); this.bark(g, 'body', { name: o.spec.name }, true);
       this.enter(g, 'Searching', `Found ${o.spec.name}'s body`); this.report(g, 'body'); return;
     }
     if (!calm(g.state) && g.state !== 'Investigating') return;
@@ -162,16 +163,16 @@ export class Guards {
       if (e.kind !== 'lamp') {
         if (dist(e.pos, g.pos) > (e.kind === 'wire' ? t.wireSight : t.doorSight) || !zoneOf(g, e.pos, false) || !clear(this.d.world, this.a, set(this.b, e.pos.x, e.pos.y, e.pos.z))) continue;
         e.known = true; g.scared = true; if (!this.d.nav.snap(e.pos, g.known, 3)) copy(g.known, g.pos); g.knownT = this.clock; const wire = e.kind === 'wire';
-        this.say(g, wire ? 'The wire is cut!' : `Who left ${e.name ?? 'this door'} open?`); this.enter(g, 'Investigating', wire ? 'Found the wire cut' : `Found ${e.name ?? 'a door'} standing open`); if (wire) this.report(g, 'wire'); return;
+        this.bark(g, wire ? 'wire' : 'door', { door: theDoor(e.name) }, wire); this.enter(g, 'Investigating', wire ? 'Found the wire cut' : `Found ${e.name ?? 'a door'} standing open`); if (wire) this.report(g, 'wire'); return;
       }
       if ( dist(e.pos, g.pos) > t.lampSight || !zoneOf(g, e.pos, false) || !clear(this.d.world, this.a, set(this.b, e.pos.x, e.pos.y - 0.2, e.pos.z))) continue;
-      e.known = true; g.scared = true; if (!this.d.nav.snap(e.pos, g.known, 6)) copy(g.known, g.pos); g.knownT = this.clock; this.say(g, 'Lamp is out. It was working a minute ago.'); this.enter(g, 'Investigating', 'A lamp has gone dark'); return;
+      e.known = true; g.scared = true; if (!this.d.nav.snap(e.pos, g.known, 6)) copy(g.known, g.pos); g.knownT = this.clock; this.bark(g, 'lamp'); this.enter(g, 'Investigating', 'A lamp has gone dark'); return;
     }
     const q = this.d.tracks.near(g.pos, t.trackSight, t.trackAge, g.trail);
     const lit = q && g.trail < 0 ? this.d.lights.at(set(this.b, q.pos.x, q.pos.y + 0.3, q.pos.z)) : 1; // by moonlight he has to come upon them
     if (q && dist(q.pos, g.pos) < t.trackSight * (0.3 + 0.7 * lit) && (g.trail >= 0 || this.d.rng.next() < 0.1 + 0.4 * lit) && (dist(q.pos, g.pos) < 1.8 || zoneOf(g, q.pos, false)) && clear(this.d.world, this.a, set(this.b, q.pos.x, q.pos.y + 0.12, q.pos.z))) {
       const first = g.trail < 0; g.trail = q.n; copy(g.known, q.pos); g.knownT = this.clock;
-      if (g.state !== 'Investigating') { g.scared = true; if (first) this.say(g, pick(this.d.rng, ['Footprints. Not ours.', 'Fresh tracks here.'])); this.enter(g, 'Investigating', 'Fresh footprints in the snow'); } else this.go(g, q.pos, t.brisk);
+      if (g.state !== 'Investigating') { g.scared = true; if (first) this.bark(g, 'tracks'); this.enter(g, 'Investigating', 'Fresh footprints'); } else this.go(g, q.pos, t.brisk);
     }
   }
 
@@ -192,7 +193,7 @@ export class Guards {
 
   private engage(g: Guard, why: string): void {
     const news = this.clock - this.net.t > 12; g.scared = true; g.aim = 0; g.fireT = 0.35 + this.d.rng.next() * 0.3; g.moveT = 0.8 + this.d.rng.next();
-    this.enter(g, 'Combat', why); this.say(g, pick(this.d.rng, ['Contact!', 'There he is!', 'Enemy! Over there!']), true);
+    this.enter(g, 'Combat', why); this.bark(g, 'contact', {}, true);
     for (const o of this.list) if (o !== g && o.active && !o.asleep && o.state !== 'Combat' && dist(o.pos, g.pos) < tuning.guard.shout) { o.scared = true; this.remember(o, g.known, 3); this.enter(o, 'Hunting', `${g.spec.name} shouted`); }
     if (news) { if (flat(g.pos, g.known) > tuning.guard.tooClose) this.report(g, 'contact'); else g.owes = 5; }
   }
@@ -207,7 +208,7 @@ export class Guards {
       case 'Uneasy': this.uneasy(g, dt); break;
       case 'Curious':
         g.face = yawTo(g.pos, g.known);
-        if (g.stateT > 3.4) { if (g.heardN >= 3 || g.detect > 0.5) this.enter(g, 'Investigating', 'Wants to be sure'); else { this.rest(g, 'Nothing there'); } }
+        if (g.stateT > 3.4) { if (g.heardN >= 3 || g.detect > 0.5) this.enter(g, 'Investigating', 'Wants to be sure'); else { if (this.tongue.chance(0.6)) this.bark(g, 'settled'); this.rest(g, 'Nothing there'); } }
         break;
       case 'Investigating': this.investigate(g, dt); break;
       case 'Searching': this.search(g, dt); break;
@@ -250,19 +251,19 @@ export class Guards {
     const t = tuning.guard; g.wantRaise = g.scared;
     if (!g.goal) { if (!this.go(g, g.known, g.scared ? t.brisk : 1.6)) { if (!this.d.nav.snap(g.known, this.b, 6) || !this.go(g, this.b, t.brisk)) g.goal = { ...g.pos }; } g.wait = 0; return; }
     if (g.path.length) return;
-    const job = g.duty; if (job && flat(g.pos, job.at) < 2.4) { g.job = 'repair'; g.wantRaise = false; g.face = yawTo(g.pos, job.at); job.t -= dt; if (job.t <= 0) { job.done(); this.say(g, 'That did it. Power is back.', false, 'radio'); this.rest(g, 'Mended it'); } return; }
+    const job = g.duty; if (job && flat(g.pos, job.at) < 2.4) { g.job = 'repair'; g.wantRaise = false; g.face = yawTo(g.pos, job.at); job.t -= dt; if (job.t <= 0) { job.done(); this.bark(g, 'mended', {}, false, 'radio'); this.rest(g, 'Mended it'); } return; }
     // Looks left, right and behind before he gives up
-    if (g.wait === 0) { g.moveT = g.yaw; }
+    if (g.wait === 0) { g.moveT = g.yaw; if (g.trail < 0 && this.tongue.chance(0.7)) this.bark(g, 'look'); }
     g.wait += dt; const i = Math.floor(g.wait / 1.5); g.face = g.moveT + [0, 1, -1, 2.6][Math.min(3, i)]!;
     if (g.wait > 6.2) {
-      if (g.trail >= 0) { g.trail = this.d.tracks.count; copy(g.known, g.pos); this.enter(g, 'Searching', 'The tracks end here'); this.report(g, 'shots', 'Tracks near my position. Looking for him.'); }
-      else { this.say(g, pick(this.d.rng, ['Nothing.', 'Must be the wind.', 'I hate this place.'])); g.heardN = 0; this.rest(g, 'Looked around, found nothing'); }
+      if (g.trail >= 0) { g.trail = this.d.tracks.count; copy(g.known, g.pos); this.enter(g, 'Searching', 'The tracks end here'); this.report(g, 'shots', this.tongue.pick('callTracks')); }
+      else { this.bark(g, 'nothing'); g.heardN = 0; this.rest(g, 'Looked around, found nothing'); }
     }
   }
 
   private search(g: Guard, dt: number): void {
     const t = tuning.guard;
-    if (g.stateT > t.searchTime) { if (g.n % 2 === 0) this.say(g, 'Nothing here. Stay sharp.'); this.rest(g, 'Searched long enough'); return; }
+    if (g.stateT > t.searchTime) { if (this.clock - this.overT > 9) { this.overT = this.clock; this.bark(g, 'over'); } this.rest(g, 'Searched long enough'); return; }
     if (g.goal && g.path.length) return;
     if (g.goal) { g.wait += dt; g.face = g.moveT + Math.sin(g.wait * 2.1) * 1.5; if (g.wait < 1.8) return; g.goal = null; }
     g.wait = 0; g.moveT = g.yaw;
@@ -282,17 +283,17 @@ export class Guards {
       const side = (g.n % 3) - 1, y = yawTo(g.pos, g.known); set(this.b, g.known.x + Math.cos(y) * side * 5, g.known.y, g.known.z - Math.sin(y) * side * 5);
       if (!this.d.nav.snap(this.b, this.a, 5) || !this.go(g, this.a, tuning.guard.jog)) if (!this.go(g, g.known, tuning.guard.jog)) { this.enter(g, 'Searching', 'Cannot reach where he was'); return; }
     }
-    if (!g.path.length || g.stateT > 22) this.enter(g, 'Searching', 'He is not where he was last seen');
+    if (!g.path.length || g.stateT > 22) { this.enter(g, 'Searching', 'He is not where he was last seen'); this.bark(g, 'empty'); }
   }
 
   // ---- Fighting ----
   private combat(g: Guard, dt: number): void {
     const t = tuning.guard, r = this.d.rng;
-    if (this.d.player.dead) { this.rest(g, 'It is over'); return; }
-    if (!g.sees && this.clock - g.knownT > t.huntAfter) { this.say(g, pick(r, ['Lost him!', 'Where did he go?', 'He moved!']), true); this.enter(g, 'Hunting', `Lost sight of him ${t.huntAfter} s ago`); return; }
+    if (this.d.player.dead) { if (this.clock - this.overT > 9) { this.overT = this.clock; this.bark(g, 'down'); } this.rest(g, 'It is over'); return; }
+    if (!g.sees && this.clock - g.knownT > t.huntAfter) { this.bark(g, 'lost', {}, true); this.enter(g, 'Hunting', `Lost sight of him ${t.huntAfter} s ago`); return; }
     if (!this.alarm.on && this.alarm.spots.length && this.clock - this.deadT > 60 && !this.list.some((o) => o.runner && o.active)) {
       let best: Guard | null = null, len = 70; for (const o of this.list) if (o.active && !o.asleep && !o.call && o.spec.role !== 'post' && (o.state === 'Combat' || o.state === 'Hunting')) { const d = Math.min(...this.alarm.spots.map((s) => flat(s, o.pos))) + (o.sees ? 6 : 0); if (d < len) { len = d; best = o; } }
-      if (best) { best.runner = true; best.stop(); this.say(best, 'Going for the alarm!', true); this.note(best, 'Runs for the alarm button'); if (best === g) return; }
+      if (best) { best.runner = true; best.stop(); this.bark(best, 'alarm', {}, true); this.note(best, 'Runs for the alarm button'); if (best === g) return; }
     }
     if (g.health < tuning.damage.guardHealth * 0.5 || g.suppressed > 0.9) this.maybeGiveUp(g, dt); if (g.state !== 'Combat') return;
     g.moveT -= dt; g.face = yawTo(g.pos, g.known);
@@ -308,7 +309,7 @@ export class Guards {
     const to = this.findCover(g); g.moveT = 5 + r.next() * 4;
     if (to && (!g.cover || flat(to, g.cover) > 1)) {
       g.cover = to; g.coverT = 0.5; g.peek = false; g.wantCrouch = false; this.go(g, to, hurt ? t.sprint : t.jog);
-      if (g.flank > 0) this.say(g, pick(r, ['Moving! Cover me!', 'Going around!']), true); else if (hurt) this.say(g, pick(r, ['I am hit! Falling back!', 'I am hit!']), true);
+      if (g.flank > 0) this.bark(g, 'flank', {}, true); else if (hurt) this.bark(g, 'hurt', {}, true);
     } else if (!to) { // nothing to hide behind: close in on a slant, so he is never a still target
       const gap = flat(g.pos, g.known), y = yawTo(g.pos, g.known) + (r.next() < 0.5 ? -1 : 1) * (hurt ? 2.4 : gap > (g.weapon.pellets ? 7 : 22) ? 0.5 : 1.4), k = Math.min(9, 3 + gap * 0.2); g.cover = null; g.moveT = 2 + r.next() * 2;
       set(this.b, g.pos.x - Math.sin(y) * k, g.pos.y, g.pos.z - Math.cos(y) * k); if (this.d.nav.snap(this.b, this.a, 3)) this.go(g, this.a, t.jog);
@@ -349,7 +350,7 @@ export class Guards {
     if (g.fireT > 0 || g.reload > 0 || g.call || g.raise < 0.95 || !g.armed) return;
     if (g.burst === 0) {
       if (!g.sees || !this.firing.has(g) || g.crouch > 0.5 || p.dead || Math.abs(angle(yawTo(g.pos, p.pos) - g.yaw)) > 8 * DEG) return;
-      if (g.mag <= 0) { g.reload = w.reload.empty + 0.5; this.say(g, 'Reloading!', true); return; }
+      if (g.mag <= 0) { g.reload = w.reload.empty + 0.5; this.bark(g, 'reload', {}, true); return; }
       g.burst = w.action === 'auto' ? 2 + Math.floor(r.next() * 3) : 1;
     }
     if (this.friendAhead(g)) { g.burst = 0; g.fireT = 0.25; return; }
@@ -379,7 +380,7 @@ export class Guards {
     this.surrender(g, 'Alone, hurt and afraid');
   }
   surrender(g: Guard, why: string): void {
-    this.enter(g, 'Surrendered', why); g.armed = false; g.wantRaise = false; g.wantCrouch = true; g.sees = false; g.detect = 0; g.call = null; this.say(g, pick(this.d.rng, ['Do not shoot! I am done!', 'Please. I have a family.', 'Enough! I give up!']), true);
+    this.enter(g, 'Surrendered', why); g.armed = false; g.wantRaise = false; g.wantCrouch = true; g.sees = false; g.detect = 0; g.call = null; this.bark(g, 'yield', {}, true);
   }
   /** Hands bound, radio gone, mouth shut. He is out of it unless a friend finds him. */
   tie(g: Guard): void {
@@ -390,7 +391,7 @@ export class Guards {
   private release(by: Guard, o: Guard): void {
     if (o.lying) { o.lying = false; o.asleep = false; o.riseT = 1; copy(o.pos, o.spec.route[o.step]!.p); copy(o.prev, o.pos); }
     this.note(o, `Freed by ${by.spec.name}`); o.tied = false; o.armed = true; o.scared = true; copy(o.known, o.pos); o.knownT = this.clock; o.state = 'Uneasy'; o.stateT = 0; o.missed = false;
-    this.enter(o, 'Searching', `Freed by ${by.spec.name}`); this.say(by, 'I have you. Take your rifle.'); copy(by.known, o.pos); this.enter(by, 'Searching', `Freed ${o.spec.name}`); this.report(by, 'body', 'He is here somewhere. He tied up one of ours.');
+    this.enter(o, 'Searching', `Freed by ${by.spec.name}`); this.bark(by, 'bound'); copy(by.known, o.pos); this.enter(by, 'Searching', `Freed ${o.spec.name}`); this.report(by, 'body', this.tongue.pick('callBound'));
   }
 
   /** A frag lies close: whoever sees it shouts and runs. */
@@ -398,7 +399,7 @@ export class Guards {
     const t = tuning.grenade; for (const g of this.list) {
       if (!g.active || g.asleep || g.aboard || g.flee > 0 || g.blind > 0 || flat(g.pos, at) > t.run || Math.abs(g.pos.y - at.y) > 2.5) continue;
       set(this.a, g.pos.x, g.pos.y + g.eye, g.pos.z); set(this.b, at.x, at.y + 0.1, at.z); if (Math.abs(angle(yawTo(g.pos, at) - g.looking)) > 1.9 || !clear(this.d.world, this.a, this.b)) continue;
-      this.say(g, pick(this.d.rng, ['Grenade!', 'Grenade! Run!', 'Get away from it!']), true); g.scared = true; if (calm(g.state)) this.enter(g, 'Hunting', 'A grenade at his feet'); g.flee = 2.4; g.wantCrouch = false; g.face = null;
+      this.bark(g, 'frag', {}, true); g.scared = true; if (calm(g.state)) this.enter(g, 'Hunting', 'A grenade at his feet'); g.flee = 2.4; g.wantCrouch = false; g.face = null;
       const y = yawTo(at, g.pos); for (const turn of [0, 0.7, -0.7, 1.4, -1.4]) { set(this.b, g.pos.x - Math.sin(y + turn) * 9, g.pos.y, g.pos.z - Math.cos(y + turn) * 9); if (this.d.nav.snap(this.b, this.a, 3) && this.go(g, this.a, tuning.guard.sprint)) break; }
     }
   }
@@ -417,7 +418,7 @@ export class Guards {
     for (const g of this.list) {
       if (!g.active || g.aboard || g.asleep) continue; set(this.a, g.pos.x, g.pos.y + g.eye, g.pos.z); const d = dist(at, this.a); if (d > far || !clear(this.d.world, at, this.a)) continue;
       const turned = Math.abs(angle(yawTo(g.pos, at) - g.looking)) > 1.4 ? 0.45 : 1; g.blind = Math.max(g.blind, blind * turned * (1 - 0.6 * d / far)); g.flee = 0; g.sees = false; g.detect = 0; g.scared = true; g.call = null; g.suppressed = 1; g.stop();
-      this.say(g, pick(this.d.rng, ['My eyes!', 'I cannot see!', 'I am blind!']), true); this.remember(g, at, 6); if (g.state !== 'Combat') this.enter(g, 'Hunting', 'Blinded');
+      this.bark(g, 'blind', {}, true); this.remember(g, at, 6); if (g.state !== 'Combat') this.enter(g, 'Hunting', 'Blinded');
     }
   }
 
@@ -436,7 +437,7 @@ export class Guards {
     if (g.state === 'Surrendered') return;
     g.aim = 0; g.burst = 0; g.suppressed = Math.min(1, g.suppressed + 0.6); g.scared = true;
     if (g.asleep) { if (g.dressT <= 0) { g.dressT = 2.5; this.note(g, 'Hit in his sleep'); } return; }
-    if (mine && g.state !== 'Combat') { const far = Math.min(45, dist(at, b.origin)); this.remember(g, set(this.b, at.x - dir.x * far, g.pos.y, at.z - dir.z * far), 4); this.enter(g, 'Combat', `Hit from the ${compass(g.pos, g.known)}`); this.say(g, 'I am hit!', true); this.report(g, 'contact'); }
+    if (mine && g.state !== 'Combat') { const far = Math.min(45, dist(at, b.origin)); this.remember(g, set(this.b, at.x - dir.x * far, g.pos.y, at.z - dir.z * far), 4); this.enter(g, 'Combat', `Hit from the ${compass(g.pos, g.known)}`); this.bark(g, 'struck', {}, true); this.report(g, 'contact'); }
   }
   kill(g: Guard, dir: V3, how: 'bullet' | 'knife'): void {
     if (g.state === 'Dead') return;
@@ -467,7 +468,7 @@ export class Guards {
       for (const g of this.list) {
         if (!g.active || g.asleep) continue; const q = miss(g.pos.x, g.pos.y + g.eye, g.pos.z); if (q > 1.8) continue;
         g.suppressed = Math.min(1, g.suppressed + 0.35); g.scared = true;
-        if (g.state !== 'Combat' && g.state !== 'Hunting') { const v = Math.sqrt(L), far = Math.min(40, dist(b.origin, g.pos)); this.remember(g, set(this.b, g.pos.x - mx / v * far, g.pos.y, g.pos.z - mz / v * far), 6); this.enter(g, 'Hunting', 'A round passed his head'); this.report(g, 'shots'); }
+        if (g.state !== 'Combat' && g.state !== 'Hunting') { const v = Math.sqrt(L), far = Math.min(40, dist(b.origin, g.pos)); this.remember(g, set(this.b, g.pos.x - mx / v * far, g.pos.y, g.pos.z - mz / v * far), 6); this.enter(g, 'Hunting', 'A round passed his head'); this.bark(g, 'pinned', {}, true); this.report(g, 'shots'); }
       }
     }
   }
@@ -475,12 +476,8 @@ export class Guards {
   // ---- Radio, alarm, sleep ----
   private report(g: Guard, kind: Report, text?: string): void {
     if (!g.spec.radio || g.call || !g.active || this.list.some((o) => o.call?.kind === kind) || (kind === 'shots' && this.clock - this.net.t < 15)) return;
-    const words = { contact: this.where(g), body: 'We have a man down. Repeat, man down!', shots: 'Shots near my post. Checking.', missing: 'He is not answering.', clear: 'All quiet.', wire: 'The wire has been cut here. Somebody is inside.', power: 'Power is out.' };
-    g.call = { kind, at: { ...g.known }, t: 0, text: text ?? words[kind] }; this.d.bus.emit('radio', { id: g.id, phase: 'start', pos: { ...g.pos } }); this.say(g, g.call.text, false, 'radio');
-  }
-  private where(g: Guard): string {
-    const d = flat(g.pos, g.known), way = compass(g.pos, g.known);
-    return `Contact, contact! ${way.charAt(0).toUpperCase()}${way.slice(1)} of me, ${d < 12 ? 'very close' : d < 32 ? 'close' : `about ${Math.round(d / 10) * 10} metres`}!`;
+    const cue = ({ contact: 'callContact', body: 'callBody', shots: 'callShots', missing: 'callMissing', clear: 'callClear', wire: 'callWire', power: 'callPower' } as const)[kind];
+    g.call = { kind, at: { ...g.known }, t: 0, text: text ?? this.tongue.pick(cue, { way: ways[winds(g.pos, g.known)], far: howFar(flat(g.pos, g.known)) }) }; this.d.bus.emit('radio', { id: g.id, phase: 'start', pos: { ...g.pos } }); this.say(g, g.call.text, false, 'radio');
   }
   private transmit(g: Guard, dt: number): void {
     const c = g.call!; c.t += dt; if (c.t < tuning.guard.radioTime) return;
@@ -498,19 +495,19 @@ export class Guards {
     const t = tuning.guard, q = this.quiet;
     if (q) {
       q.t += dt; const o = this.operator(q.g);
-      if (!q.asked && q.t > t.repeatAfter) { q.asked = true; if (o) this.say(o, `${q.g.spec.name}, say again? You broke up.`, false, 'radio'); }
+      if (!q.asked && q.t > t.repeatAfter) { q.asked = true; if (o) this.bark(o, 'again', { name: q.g.spec.name }, false, 'radio'); }
       if (q.t > t.giveUpAfter) { this.quiet = null; if (!q.g.missed) { q.g.missed = true; this.sendPair(this.post(q.g), `${q.g.spec.name} was cut off and does not answer`); } }
     }
     const r = this.roll; r.t -= dt; if (r.t > 0) return;
     if (r.i < 0) { // one voice asks, the others answer in turn
       if (this.hunted) { r.t = 30; return; }
       const o = this.operator(); if (!o) { r.t = t.rollCall; return; }
-      this.say(o, 'Roll call. Sound off.', false, 'radio'); r.i = 0; r.t = 2; r.missing = []; return;
+      this.bark(o, 'roll', {}, false, 'radio'); r.i = 0; r.t = 2; r.missing = []; return;
     }
     while (r.i < this.list.length && (this.list[r.i]!.asleep || !this.list[r.i]!.spec.radio || this.list[r.i]!.missed)) r.i++;
     const g = this.list[r.i];
-    if (g) { if (g.active) this.say(g, pick(this.d.rng, ['Here. All quiet.', 'Here. Cold.', 'Present.', 'Still awake.']), false, 'radio'); else r.missing.push(g); r.i++; r.t = 1.4; return; }
-    if (r.missing.length && r.next === 0) { const o = this.operator(); if (o) this.say(o, `${r.missing.map((m) => m.spec.name).join(', ')}, answer.`, false, 'radio'); r.next = 1; r.t = 6; return; }
+    if (g) { if (g.active) this.bark(g, 'present', {}, false, 'radio'); else r.missing.push(g); r.i++; r.t = 1.4; return; }
+    if (r.missing.length && r.next === 0) { const o = this.operator(); if (o) this.bark(o, 'answer', { names: r.missing.map((m) => `${m.spec.name}.`).join(' ') }, false, 'radio'); r.next = 1; r.t = 6; return; }
     for (const m of r.missing) { m.missed = true; this.sendPair(this.post(m), `${m.spec.name} missed the roll call`); }
     r.i = -1; r.next = 0; r.t = t.rollCall;
   }
@@ -518,19 +515,19 @@ export class Guards {
   trace(kind: 'wire' | 'door', ref: number, pos: V3, name?: string): void { if (!this.evidence.some((e) => e.kind === kind && e.ref === ref)) this.evidence.push({ kind, ref, pos, known: false, name }); }
   untrace(kind: Evidence['kind'], ref: number): void { const i = this.evidence.findIndex((e) => e.kind === kind && e.ref === ref); if (i >= 0) this.evidence.splice(i, 1); }
   /** The man at the screens has seen him, and tells the net where. */
-  watch(g: Guard, at: V3, text: string): void { if (g.call || !g.active) return; g.scared = true; this.remember(g, at, 3); this.note(g, 'Saw him on a camera'); this.report(g, 'contact', text); }
+  watch(g: Guard, at: V3, cam: string): void { if (g.call || !g.active) return; g.scared = true; this.remember(g, at, 3); this.note(g, 'Saw him on a camera'); this.report(g, 'contact', this.tongue.pick('callCamera', { cam })); }
   /** Sends the nearest men who have nothing better to do. The first gets the work, a technician before others. */
-  errand(at: V3, n: number, why: string, says: string, by?: Guard, duty?: Duty): boolean {
+  errand(at: V3, n: number, why: string, cue: Cue, by?: Guard, duty?: Duty, words: Words = {}): boolean {
     const free = this.list.filter((o) => o !== by && o.active && !o.asleep && !o.aboard && !o.duty && o.spec.role !== 'post' && o.spec.role !== 'operator' && calm(o.state)).sort((x, y) => flat(x.pos, at) - flat(y.pos, at) - (duty ? (x.spec.role === 'technician' ? 200 : 0) - (y.spec.role === 'technician' ? 200 : 0) : 0)).slice(0, n);
-    const voice = by ?? this.operator(); if (!free.length) return false; if (voice) this.say(voice, says, false, 'radio');
+    const voice = by ?? this.operator(); if (!free.length) return false; if (voice) this.bark(voice, cue, words, false, 'radio');
     free.forEach((o, i) => { set(o.known, at.x + i * 1.2, at.y, at.z + i * 0.9); if (!this.d.nav.snap(o.known, o.known, 3)) copy(o.known, at); o.knownT = this.clock; this.enter(o, 'Investigating', why); if (i === 0 && duty) o.duty = duty; });
-    if (free[0]!.spec.radio && free[0] !== voice) this.say(free[0]!, 'On my way.', false, 'radio'); return true;
+    if (free[0]!.spec.radio && free[0] !== voice) this.bark(free[0]!, 'coming', {}, false, 'radio'); return true;
   }
   /** Where the others believe he should be. They do not know where he fell. */
   private post(g: Guard): V3 { return g.spec.route[g.step]!.p; }
   private sendPair(at: V3, why: string): void {
     const l = this.list.filter((o) => o.active && !o.asleep && o.state !== 'Combat' && o.state !== 'Hunting' && !o.aboard && o.spec.role !== 'post' && o.spec.role !== 'operator').sort((x, y) => flat(x.pos, at) - flat(y.pos, at)).slice(0, 2);
-    l.forEach((o, i) => { o.scared = true; set(o.known, at.x + i * 1.4, at.y, at.z + i * 1.1); if (!this.d.nav.snap(o.known, o.known, 4)) copy(o.known, at); o.knownT = this.clock; if (i === 0) this.say(o, 'I will check on him.', false, 'radio'); if (o.state === 'Investigating') o.stop(); this.enter(o, 'Investigating', why); });
+    l.forEach((o, i) => { o.scared = true; set(o.known, at.x + i * 1.4, at.y, at.z + i * 1.1); if (!this.d.nav.snap(o.known, o.known, 4)) copy(o.known, at); o.knownT = this.clock; if (i === 0) this.bark(o, 'check', {}, false, 'radio'); if (o.state === 'Investigating') o.stop(); this.enter(o, 'Investigating', why); });
   }
 
   /** When somebody last found the button dead. Nobody tries again for a while. */
@@ -539,7 +536,7 @@ export class Guards {
     if (this.alarm.on || !this.alarm.spots.length) { g.runner = false; return; }
     let at = this.alarm.spots[0]!; for (const s of this.alarm.spots) if (flat(s, g.pos) < flat(at, g.pos)) at = s;
     g.wantRaise = false; g.wantCrouch = false;
-    if (flat(g.pos, at) < 1.3) { g.face = yawTo(g.pos, at); g.path.length = 0; g.pressT += dt; if (g.pressT > 1.1) { g.runner = false; g.pressT = 0; g.wantRaise = true; g.goal = null; if (this.power()) { this.note(g, 'Pressed the alarm'); this.sound(at); } else { this.note(g, 'The alarm has no power'); this.deadT = this.clock; this.say(g, 'The alarm is dead!', true); } } return; }
+    if (flat(g.pos, at) < 1.3) { g.face = yawTo(g.pos, at); g.path.length = 0; g.pressT += dt; if (g.pressT > 1.1) { g.runner = false; g.pressT = 0; g.wantRaise = true; g.goal = null; if (this.power()) { this.note(g, 'Pressed the alarm'); this.sound(at); } else { this.note(g, 'The alarm has no power'); this.deadT = this.clock; this.bark(g, 'dead', {}, true); } } return; }
     g.pressT = 0; g.face = null; if (!this.go(g, at, tuning.guard.sprint)) { g.runner = false; this.note(g, 'No way to the alarm'); }
   }
   /** Everyone who hears it gets up. Nobody appears from nowhere. */
@@ -556,6 +553,19 @@ export class Guards {
   }
 
   private say(g: Guard, text: string, loud = false, via: 'voice' | 'radio' = 'voice'): void { this.d.bus.emit('say', { id: g.id, name: g.spec.name, text, via, pos: v3(g.pos.x, g.pos.y + g.eye, g.pos.z), loud }); }
+  /** Several men at once would all shout the same: the first one speaks for them. */
+  private bark(g: Guard, cue: Cue, w: Words = {}, loud = false, via: 'voice' | 'radio' = 'voice'): void {
+    if (via === 'voice') { const t = this.lastCue.get(cue); if (t !== undefined && this.clock - t < 1.3) return; this.lastCue.set(cue, this.clock); }
+    this.say(g, this.tongue.pick(cue, w), loud, via);
+  }
+  /** What they mutter while they search, and what the nearest lonely man on his round says to himself. */
+  private mutter(dt: number): void {
+    const p = this.d.player.pos, near = (states: GuardState, reach: number): Guard | null => { let best: Guard | null = null; for (const g of this.list) if (g.active && !g.asleep && !g.aboard && !g.call && !g.sees && g.blind <= 0 && g.flee <= 0 && g.state === states && g.job !== 'talk') { const d = dist(g.pos, p); if (d < reach) { reach = d; best = g; } } return best; };
+    if ((this.searchT -= dt) <= 0) { const g = near('Searching', 50); this.searchT = g ? this.tongue.range(7, 13) : 1.5; if (g && g.stateT > 3) this.bark(g, 'search'); }
+    if ((this.idleT -= dt) <= 0) { const wary = near('Uneasy', 26), g = wary ?? near('Routine', 26); this.idleT = g ? this.tongue.range(24, 45) : 3; if (g && !this.chat) this.bark(g, wary ? 'wary' : 'idle'); }
+  }
+  /** Smoke went up near men who are looking for him. */
+  haze(at: V3): void { for (const g of this.list) if (g.active && !g.asleep && !calm(g.state) && g.state !== 'Investigating' && dist(g.pos, at) < 45) { this.bark(g, 'smoke', {}, true); return; } }
   /** Two men with nothing to do. The player may overhear who they are. */
   private converse(dt: number): void {
     const c = this.chat;

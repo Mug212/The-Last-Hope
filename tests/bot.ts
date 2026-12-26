@@ -114,6 +114,6 @@ export const quiet: Partial<Record<Way, (b: Bot) => void>> = {
   },
   cliff: (b) => {
     const dome = b.guard('dome'); b.go([[-152, -114], [-110, -150], [-60, -176], [-14, -180], [16, -178], [18.8, -174.5]]).go([[20, -172]], 'crouch').wait(() => dome.pos.z > -138 && dome.pos.x < 20, 300, 'the man below to go to the front').use('cliff', () => b.p.traversal === 'rappel'); for (let t = 0; b.p.traversal === 'rappel' && t < 3000; t++) b.tick({ moveZ: -1 }); b.tick({ moveZ: 0 });
-    b.sneak([[9, -166], [7, -154], [9, -143.4], [13, -142.6]]); quietRadar(b); b.sneak([[-4, -134], [-3, -106.5]]); quietList(b); b.sneak([[10, -103], [-3, -106.5]]); quietLeave(b);
+    b.sneak([[9, -166], [7, -154], [9, -143.4], [13, -142.6]]); quietRadar(b); b.sneak([[-4, -134], [-3, -106.5]]); quietList(b); b.sneak([[33, -102]]); leave(b); // out over their heads: the stream has a man smoking beside it
   },
 };

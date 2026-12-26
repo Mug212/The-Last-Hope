@@ -2,7 +2,17 @@
 
 Automated tests cannot judge these. Tick, date and note the machine.
 
-## Phase 3 gate: COLD OPEN
+## Phase 4 so far
+
+- [ ] The guards' voices are clear, sound like men and not machines, and can be placed by ear. **Nobody has listened to these yet.**
+- [ ] What they say never repeats so often that it becomes funny.
+- [ ] A shot man falls like a body: not stiff, not like rubber, never through a wall.
+- [ ] Each new gun feels different from the others.
+- [ ] Running has weight without making you sick. If it does, change it under Settings.
+- [ ] The drone helps to plan and does not make the way in too easy.
+- [ ] The outpost in summer is as tense as it was in snow.
+
+## Phase 3: COLD OPEN
 
 Play **COLD OPEN** with headphones, in a dark room if you can. It should take 20 to 35 minutes the first time.
 

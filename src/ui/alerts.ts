@@ -1,7 +1,8 @@
 import { angle, yawTo } from '../ai/guard';
 import type { Settings } from '../core/settings';
-import { dist, type V3 } from '../sim/math';
+import type { V3 } from '../sim/math';
 import type { Sim } from '../sim/sim';
+import { earshot } from '../sim/talk';
 import { newHit } from '../sim/world';
 import { el } from './ui';
 
@@ -28,9 +29,7 @@ export class Alerts {
 
   attach(sim: Sim): void {
     sim.bus.on('say', (e) => {
-      const p = sim.player, d = dist(e.pos, p.pos), eye = p.pos.y + p.eye, wall = d > 1 && sim.world.cast(p.pos.x, eye, p.pos.z, (e.pos.x - p.pos.x) / d, (e.pos.y - eye) / d, (e.pos.z - p.pos.z) / d, d - 0.6, this.hit);
-      const near = d < (e.via === 'radio' ? 15 : e.loud ? 60 : 28) * (wall ? 0.55 : 1), net = e.via === 'radio' && sim.hasRadio && !near;
-      if (near || net) this.line(e.name, e.text, e.id, net ? null : e.pos, e.via === 'radio');
+      const how = earshot(sim, e, this.hit); if (how) this.line(e.name, e.text, e.id, how === 'net' ? null : e.pos, e.via === 'radio');
     });
     sim.bus.on('thought', (e) => this.think(e.text)); sim.bus.on('tell', (e) => this.tell(e.text));
     sim.bus.on('hurt', (e) => { if (!e.from) return; const h = this.hurts.reduce((a, b) => (b.t < a.t ? b : a)); h.at = { ...e.from }; h.t = 1.1; });

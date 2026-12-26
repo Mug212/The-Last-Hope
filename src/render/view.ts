@@ -25,6 +25,7 @@ import { Landscape } from './landscape';
 import { Machines } from './machines';
 import { Prints } from './prints';
 import { dress, manyRoofs, MOON, MOON_POWER, NIGHT_SKY, painted, scanned, setupShading, shared, SUN, SUN_COLOR, SUN_POWER } from './shading';
+import { Shafts } from './shafts';
 import { Soldiers } from './soldiers';
 import { box, rod, TargetsView } from './targetsView';
 import { fenceTexture, makeCanvas, signAtlas } from './textures';
@@ -52,7 +53,7 @@ export class View {
   fov = 60;
   readonly land: Landscape;
   private sun = new DirectionalLight(SUN_COLOR, SUN_POWER);
-  private snow: Points;
+  private snow: Points; private shafts: Shafts | null = null;
   private flags: { mesh: Mesh; base: Float32Array }[] = [];
   private board: { ctx: CanvasRenderingContext2D; tex: CanvasTexture; lines: string[] } | null = null;
   private lamps: LampLights; private prints: Prints;
@@ -79,7 +80,7 @@ export class View {
     this.scene.add(this.sun, this.sun.target, this.camera, this.figure.root, this.figure.ropes);
     this.land = new Landscape(this.scene, level, assets, this.reach, grade === 'low', grade); this.buildStatic(); this.buildProps(); furnish(this.scene, level.file.models ?? [], assets, (g) => this.land.cast(g), (q) => this.insideOf(q) > 0, this.reach, grade === 'low');
     if (level.file.targets.length) this.buildBoard();
-    this.snow = this.buildSnow();
+    this.snow = this.buildSnow(); if (assets.summer && grade !== 'low') this.shafts = new Shafts(this.scene, level, grade === 'high' ? 90 : 55);
     this.targets = new TargetsView(this.scene, level.sim.targets, assets);
     this.effects = new Effects(this.scene, level.sim.world, level.sim.bullets, this.targets);
     this.lamps = new LampLights(this.scene, level.sim.lights.lamps, this.effects, (q) => this.insideOf(q) > 0, grade === 'low' ? 1 : undefined, this.night); this.prints = new Prints(this.scene, level.sim.tracks, () => level.sim.player.yaw); this.soldiers = new Soldiers(this.scene, level.sim, assets, this.effects);
@@ -282,6 +283,7 @@ export class View {
 
     const wind = sim.bullets.wind, su = (this.snow.material as ShaderMaterial).uniforms;
     su.t!.value = this.time; (su.eye!.value as Vector3).copy(cam.position); (su.wind!.value as Vector3).set(wind.x, wind.y, wind.z).multiplyScalar(this.assets.summer ? 0.18 : 1); su.k!.value = this.renderer.domElement.height / (2 * Math.tan(this.fov * DEG / 2)); su.dim!.value = flying ? 0 : inScope || glass ? 0.35 : 1 - this.indoor;
+    this.shafts?.update(this.time, inScope || glass ? 0.5 : 1 - this.indoor);
     const wy = Math.atan2(-wind.z, wind.x), ws = Math.hypot(wind.x, wind.z);
     for (const { mesh, base: b } of this.flags) {
       mesh.rotation.y = wy + Math.sin(this.time * 0.7 + mesh.position.z) * 0.16;

@@ -362,14 +362,14 @@ export class Landscape {
 const solid = new MeshBasicMaterial({ side: DoubleSide });
 interface Grove { g: InstancedBufferGeometry; at: Float32Array; kind: Float32Array; order: Uint32Array; dist: Float32Array }
 /** Living leaves: deep green, a warmer tone in patches, and the sun shining through towards the eye. */
-const GREEN_LEAF = (depth: string, broad = false): string => `{ vec4 q = texture2D(tNoise, vW.xz / 41.); float g_ = dot(diffuseColor.rgb, vec3(.3, .6, .1)); diffuseColor.rgb = mix(vec3(g_), diffuseColor.rgb, .94) * mix(${broad ? 'vec3(.50, .64, .34), vec3(.84, .78, .36)' : 'vec3(.44, .60, .27), vec3(.70, .74, .30)'}, smoothstep(.3, .75, q.g)); float s_ = max(dot(normalize(vW - cameraPosition), sunDir), 0.); diffuseColor.rgb *= 1. + 1.4 * s_ * s_ * s_ * s_ * ${depth}; }`;
+const GREEN_LEAF = (depth: string, broad = false): string => `{ vec4 q = texture2D(tNoise, vW.xz / 41.); float g_ = dot(diffuseColor.rgb, vec3(.3, .6, .1)); diffuseColor.rgb = mix(vec3(g_), diffuseColor.rgb, ${broad ? '.76' : '.88'}) * mix(${broad ? 'vec3(.52, .63, .38), vec3(.82, .78, .43)' : 'vec3(.36, .53, .27), vec3(.55, .63, .29)'}, smoothstep(.3, .75, q.g)); float s_ = max(dot(normalize(vW - cameraPosition), sunDir), 0.); diffuseColor.rgb *= 1. + 1.4 * s_ * s_ * s_ * s_ * ${depth}; }`;
 /** Fair-weather clouds over the photographed sky, thicker towards the mountains. */
 const CLOUDS = `{ float h = max(n.y, .02); vec2 q = n.xz / (h + .16); float f = texture2D(tNoise, q * .035 + vec2(.13, .4)).r * .55 + texture2D(tNoise, q * .09 + .3).g * .32 + texture2D(tNoise, q * .31).b * .13 + texture2D(tNoise, q * 1.1).a * .05; float m = smoothstep(.55, .72, f) * smoothstep(.0, .10, n.y); float lit_ = smoothstep(.78, .5, f + texture2D(tNoise, q * .09 + .3 + sunDir.xz * .012).g * .12); c = mix(vec3(.40, .53, .68), vec3(.085, .20, .46), pow(clamp(n.y * 1.15, 0., 1.), .55)) * 1.05; c = mix(c, mix(vec3(.42, .46, .54), vec3(1.05, .98, .88), lit_), m * .92); }`;
 /** Light thrown back by grass and earth instead of snow. */
 let bounced = false;
 function greenBounce(t: Texture): void {
   if (bounced) return; bounced = true;
-  for (const [f, face] of (t.image as unknown as { mipmaps: { width: number; data: Uint16Array }[] }[]).entries()) for (const { width: w, data } of face.mipmaps) for (let j = 0; j < w; j++) { const v = 1 - (2 * (j + 0.5)) / w; for (let i = 0; i < w; i++) { const u = (2 * (i + 0.5)) / w - 1, y = f === 2 ? 1 : f === 3 ? -1 : v, k0 = Math.min(1, Math.max(0, (y / Math.hypot(u, v, 1) + 0.25) * 2)); for (let c = 0; c < 3; c++) { const at = (j * w + i) * 4 + c; data[at] = DataUtils.toHalfFloat(DataUtils.fromHalfFloat(data[at]!) * (k0 + (1 - k0) * [0.42, 0.5, 0.24][c]!) * [0.78, 0.9, 1.06][c]!); } } }
+  for (const [f, face] of (t.image as unknown as { mipmaps: { width: number; data: Uint16Array }[] }[]).entries()) for (const { width: w, data } of face.mipmaps) for (let j = 0; j < w; j++) { const v = 1 - (2 * (j + 0.5)) / w; for (let i = 0; i < w; i++) { const u = (2 * (i + 0.5)) / w - 1, y = f === 2 ? 1 : f === 3 ? -1 : v, k0 = Math.min(1, Math.max(0, (y / Math.hypot(u, v, 1) + 0.25) * 2)); for (let c = 0; c < 3; c++) { const at = (j * w + i) * 4 + c; data[at] = DataUtils.toHalfFloat(DataUtils.fromHalfFloat(data[at]!) * (k0 + (1 - k0) * [0.66, 0.74, 0.46][c]!) * [0.78, 0.9, 1.06][c]!); } } }
   t.needsUpdate = true;
 }
 
