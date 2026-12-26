@@ -1,4 +1,4 @@
-import { Color, DataTexture, LinearFilter, LinearMipmapLinearFilter, Matrix4, MeshStandardMaterial, RepeatWrapping, RGBAFormat, ShaderChunk, Vector2, Vector3, Vector4, type IUniform, type Material, type Texture, type WebGLProgramParametersWithUniforms } from 'three';
+import { Color, DataTexture, DataUtils, LinearFilter, LinearMipmapLinearFilter, Matrix4, MeshLambertMaterial, MeshStandardMaterial, RepeatWrapping, RGBAFormat, ShaderChunk, Vector2, Vector3, Vector4, type IUniform, type Material, type Texture, type WebGLProgramParametersWithUniforms } from 'three';
 import type { Maps } from './assets';
 import { SUN_DIR } from '../world/sun';
 
@@ -35,7 +35,7 @@ const COVERS = 4;
 export const shared: Record<string, IUniform> = {
   tFar: { value: null }, mFar: { value: new Matrix4() }, farTexel: { value: new Vector2(1 / 2048, 1 / 1024) }, tNoise: { value: null },
   coverMin: { value: Array.from({ length: COVERS }, () => new Vector3(1e6, 0, 0)) }, coverMax: { value: Array.from({ length: COVERS }, () => new Vector3(1e6, 0, 0)) }, coverSky: { value: new Array(COVERS).fill(1) as number[] }, coverEdge: { value: new Array(COVERS).fill(8) as number[] },
-  nearC: { value: new Vector3() }, eye: { value: new Vector3() }, treeD: { value: 40 }, sunDir: { value: SUN }, hazeColor: { value: new Color(0.30, 0.315, 0.36) }, hazeSun: { value: new Color(0.95, 0.66, 0.42) }, hazeK: { value: 0.00030 },
+  skyUp: { value: new Color() }, skyDown: { value: new Color() }, nearC: { value: new Vector3() }, eye: { value: new Vector3() }, treeD: { value: 40 }, sunDir: { value: SUN }, hazeColor: { value: new Color(0.30, 0.315, 0.36) }, hazeSun: { value: new Color(0.95, 0.66, 0.42) }, hazeK: { value: 0.00030 },
   /** 1 at night. The lamps' light, the roofs as a picture, and the lamps of the truck. */
   night: { value: 0 }, tLamps: { value: null }, lampBox: { value: new Vector4() }, lampOn: { value: 0 }, lampWarm: { value: new Color(1, 0.66, 0.34).multiplyScalar(2.3) }, lampCool: { value: new Color(0.80, 0.92, 1).multiplyScalar(1.9) }, tCover: { value: null }, coverBox: { value: new Vector4() }, beamP: { value: new Vector3() }, beamD: { value: new Vector3(0, 0, -1) }, beamK: { value: 0 },
 };
@@ -68,12 +68,16 @@ export function nightEyes(m: Material): void {
 export const common = (): string => (lean ? '\n#define LEAN\n' : '') + (mapped ? '\n#define ROOFMAP\n' : '') + (dark ? '\n#define NIGHT\n' : '') + COMMON;
 const COMMON = /* glsl */`
   uniform highp sampler2D tFar; uniform sampler2D tNoise; uniform mat4 mFar; uniform vec2 farTexel; uniform vec3 coverMin[${COVERS}], coverMax[${COVERS}]; uniform float coverSky[${COVERS}], coverEdge[${COVERS}];
-  uniform vec3 nearC, sunDir, hazeColor, hazeSun; uniform float hazeK;
+  uniform vec3 skyUp, skyDown, nearC, sunDir, hazeColor, hazeSun; uniform float hazeK;
   ${EYES}
   float grain(vec2 p){ return fract(52.9829189 * fract(dot(p, vec2(.06711056, .00583715)))); }
   /** Sun reaching a point past every tree and building in the valley. Softer with distance from the caster is not needed: the sun is low and hazy. */
   float farSun(vec3 p, float bias){
-    vec3 k = p - nearC; float w = smoothstep(31., 37., length(k - sunDir * dot(k, sunDir))); if (w <= 0.) return 1.;
+    #ifdef LEAN
+      float w = 1.;
+    #else
+      vec3 k = p - nearC; float w = smoothstep(31., 37., length(k - sunDir * dot(k, sunDir))); if (w <= 0.) return 1.;
+    #endif
     vec3 q = (mFar * vec4(p, 1.)).xyz; if (q.x < .002 || q.x > .998 || q.y < .002 || q.y > .998) return 1.;
     float a = grain(gl_FragCoord.xy) * 6.283, s = 0.; mat2 r = mat2(cos(a), sin(a), -sin(a), cos(a));
     #ifdef LEAN
@@ -118,8 +122,18 @@ export interface Dress {
   /** Baked sun on this surface, as an expression. Defaults to the valley shadow. */
   sun?: string; key: string;
 }
-/** Adds the world's light, haze and shadows to a built-in material. */
-export function dress<M extends Material>(m: M, o: Dress): M {
+/** Light from the whole sky as two colours, for the short shader. */
+export function skyTint(faces: { mipmaps: { data: Uint16Array }[] }[], power: number): void {
+  const mean = (f: number, out: Color): void => { const d = faces[f]!.mipmaps.at(-1)!.data, n = d.length / 4, c = [0, 0, 0]; for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) c[k]! += DataUtils.fromHalfFloat(d[i * 4 + k]!) / n; out.setRGB(c[0]!, c[1]!, c[2]!).multiplyScalar(Math.PI * power); };
+  mean(2, shared.skyUp!.value as Color); mean(3, shared.skyDown!.value as Color);
+}
+/** On weak chips every world material loses its small bumps and shine: about a quarter of the work, and a much shorter shader to build. */
+function lighter(m: MeshStandardMaterial): MeshLambertMaterial {
+  const l = new MeshLambertMaterial({ map: m.map, color: m.color, emissive: m.emissive, emissiveIntensity: m.emissiveIntensity, vertexColors: m.vertexColors, alphaTest: m.alphaTest, side: m.side, transparent: m.transparent, opacity: m.opacity, depthWrite: m.depthWrite }); l.name = m.name; return l;
+}
+/** Adds the world's light, haze and shadows to a built-in material. The result may be a new, lighter material: use what comes back. */
+export function dress<M extends Material>(given: M, o: Dress): M {
+  const plain = lean && given instanceof MeshStandardMaterial, m = (plain ? lighter(given) : given) as M;
   m.onBeforeCompile = (s: WebGLProgramParametersWithUniforms) => {
     Object.assign(s.uniforms, shared, o.uniforms);
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nvarying vec3 vW; varying vec3 vNw;\n${o.vhead ?? ''}`)
@@ -131,7 +145,7 @@ export function dress<M extends Material>(m: M, o: Dress): M {
         #endif
         vW = (modelMatrix * w_).xyz; vNw = mat3(modelMatrix) * n_; }
         ${o.vertex ?? ''}`);
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vW; varying vec3 vNw;\n${common()}\n${o.head ?? ''}`)
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${plain ? '#define metalnessFactor 0.' : ''}\nvarying vec3 vW; varying vec3 vNw;\n${common()}\n${o.head ?? ''}`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${o.colour ?? ''}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${o.rough ?? ''}`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${o.normal ?? ''}`)
@@ -142,6 +156,7 @@ export function dress<M extends Material>(m: M, o: Dress): M {
 `)
       .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
         #ifdef RE_IndirectDiffuse
+          ${plain ? 'irradiance += mix(skyDown, skyUp, inverseTransformDirection(normal, viewMatrix).y * .5 + .5);' : ''}
           irradiance *= roofShare;
         #endif
         #ifdef RE_IndirectSpecular

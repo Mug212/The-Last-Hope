@@ -22,8 +22,8 @@ export class LampMap {
     this.x0 = x0; this.z0 = z0; this.w = Math.ceil((x1 - x0) / CELL); this.h = Math.ceil((z1 - z0) / CELL); const n = this.w * this.h;
     this.sum = new Float32Array(n * 4); const big = Math.ceil((Math.max(...lamps.map((l) => l.range)) * 2) / CELL + 2) ** 2; this.cells = new Int32Array(big); this.light = new Float32Array(big);
     this.map = new DataTexture(new Uint8Array(n * 4), this.w, this.h, RGBAFormat); this.map.magFilter = this.map.minFilter = LinearFilter;
-    this.traced = lamps.map((lamp) => { const t = { lamp, cells: new Int32Array(0), light: new Float32Array(0) }; this.trace(t, 1e9); return t; });
-    shared.tLamps!.value = this.map; (shared.lampBox!.value as Vector4).set(x0, z0, 1 / (this.w * CELL), 1 / (this.h * CELL)); shared.lampOn!.value = 1; this.update();
+    this.traced = lamps.map((lamp) => { return { lamp, cells: new Int32Array(0), light: new Float32Array(0) }; }); this.waiting = [...this.traced];
+    shared.tLamps!.value = this.map; (shared.lampBox!.value as Vector4).set(x0, z0, 1 / (this.w * CELL), 1 / (this.h * CELL)); shared.lampOn!.value = 1;
   }
 
   /** Follow light to the floor of every cell in reach. Returns true once the lamp is finished. */
@@ -42,9 +42,13 @@ export class LampMap {
   /** A door moved: the lamps around it reach somewhere else now. */
   stir(x: number, z: number): void { for (const t of this.traced) if (!this.waiting.includes(t) && Math.hypot(t.lamp.pos.x - x, t.lamp.pos.z - z) < t.lamp.range) this.waiting.push(t); }
 
+  /** The first light is worked out behind the loading bar and the menu, lamp by lamp. */
+  private first = true;
+  /** Whatever is still to do, now: before play and before pictures. */
+  finish(): void { while (this.waiting.length) { this.trace(this.waiting[0]!, 1e9); this.waiting.shift(); this.seen = -1; } this.first = false; this.update(); }
   /** Per frame: a little tracing, and a new sum when a lamp or the power changed. */
   update(): void {
-    const t = this.waiting[0]; if (t && this.trace(t, 500)) { this.waiting.shift(); this.seen = -1; }
+    const t = this.waiting[0]; if (t && this.trace(t, this.first ? 4000 : 500)) { this.waiting.shift(); if (!this.first || !(this.waiting.length % 6)) this.seen = -1; if (!this.waiting.length) this.first = false; }
     if (this.seen === this.lights.changes) return; this.seen = this.lights.changes;
     const s = this.sum, d = this.map.image.data as unknown as Uint8Array, n = this.w * this.h; s.fill(0);
     for (const { lamp: l, cells, light } of this.traced) {

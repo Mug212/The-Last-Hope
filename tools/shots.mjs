@@ -71,6 +71,7 @@ Object.assign(poses, {
   o_spawn: [{ step: 60 }], o_gate: [{ cam: [[1.5, 1.65, 34], [0, 1.3, 0], 60] }], o_yard: [{ cam: [[-12, 1.65, 9], [6, 1.1, 0], 65] }], o_fire: [{ cam: [[5.6, 1.6, 7.6], [2.2, 1, 4], 50] }],
   o_bunk: [{ cam: [[-11.3, 1.62, -12.4], [-13.4, 0.8, -15.6], 60] }], o_tower: [{ cam: [[14, 1.65, 12], [23.4, 5, 7], 50] }], o_truck: [{ cam: [[-19.2, 1.6, 2.2], [-24, 1.1, 7], 58] }], o_truck_b: [{ cam: [[-19.5, 1.7, 15], [-24, 1.2, 9], 58] }], o_bags: [{ cam: [[-3.6, 1.3, 20.4], [-6.4, 0.4, 17.6], 50] }], o_hut: [{ cam: [[-7.2, 1.65, -5.2], [-13, 1.4, -10.5], 60] }], o_desk: [{ cam: [[14.6, 1.7, -11.4], [16.4, 0.8, -14], 55] }], o_block: [{ cam: [[-10.9, 1.5, 12.4], [-8.6, 0.5, 9.4], 45] }], o_watch: [{ cam: [[9, 1.7, -5.6], [13.5, 1.5, -10], 58] }], o_stove: [{ cam: [[-13.6, 1.6, -12.2], [-9.4, 1, -16.6], 58] }], o_gen: [{ cam: [[9.8, 1.5, -1.8], [7.7, 0.4, -3.7], 45] }], o_top: [{ cam: [[22.6, 6.2, 7.6], [30, 3, -8], 65] }],
   o_prints: [{ tp: [6, 0.02, 30, 0, 0] }, { on: 'forward' }, { step: 260 }, { cam: [[7.2, 1.7, 26.5], [6, 0, 22.5], 55] }],
+  o_village: [{ cam: [[1.5, 3.6, 78], [30, 5.2, 74], 66] }], o_lane: [{ cam: [[8, 1.9, 60], [30, 5, 72], 62] }], o_wood: [{ cam: [[-70, 6, 20], [-100, 7, -4], 62] }], o_mead: [{ cam: [[-8, 2.4, 108], [-24, 1.8, 88], 60] }], o_valley: [{ cam: [[-60, 34, 130], [30, 0, 40], 55] }], o_terrace: [{ cam: [[33, 7.3, 98], [52, 7.5, 84], 62] }], o_brick: [{ cam: [[20, 2.7, 74.5], [24, 5, 63], 62] }],
   o_far: [{ cam: [[-44, 2.2, 60], [0, 1, 0], 24] }], o_above: [{ cam: [[30, 26, 44], [0, 0, -2], 50] }],
 });
 // ---- The mission. `play` runs a line of code against the running game ----
@@ -95,22 +96,23 @@ Object.assign(poses, {
 const want = process.argv.slice(2).flatMap((n) => (n.endsWith('*') ? Object.keys(poses).filter((k) => k.startsWith(n.slice(0, -1))) : [n]));
 const names = want.length ? want : Object.keys(poses);
 mkdirSync('shots', { recursive: true });
-const server = await createServer({ server: { port: 5199, strictPort: false }, logLevel: 'error' }); await server.listen();
-const url = server.resolvedUrls.local[0];
-const browser = await chromium.launch({ channel: 'chromium', args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', ...(process.env.QUALITY === 'low' ? [] : ['--force_high_performance_gpu']), '--autoplay-policy=no-user-gesture-required'] });
+// SITE takes them from an address that is already served, which spares a computer that is short of memory
+const server = process.env.SITE ? null : await createServer({ server: { port: 5199, strictPort: false }, logLevel: 'error' }); await server?.listen();
+const url = process.env.SITE ?? server.resolvedUrls.local[0];
+const browser = await chromium.launch({ channel: 'chromium', args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', ...(process.env.QUALITY === 'low' && !process.env.FAST ? [] : ['--force_high_performance_gpu']), '--autoplay-policy=no-user-gesture-required'] });
 // Always close our own browser, even when something hangs: a forgotten one holds hundreds of megabytes
 const end = async (code) => { await Promise.race([browser.close(), new Promise((r) => setTimeout(r, 4000))]); process.exit(code); };
-setTimeout(() => { console.log('Out of time'); void end(1); }, 100000).unref(); process.on('unhandledRejection', (e) => { console.log(String(e).slice(0, 600)); void end(1); }); process.on('uncaughtException', (e) => { console.log(String(e).slice(0, 600)); void end(1); });
+setTimeout(() => { console.log('Out of time'); void end(1); }, 115000).unref(); process.on('unhandledRejection', (e) => { console.log(String(e).slice(0, 600)); void end(1); }); process.on('uncaughtException', (e) => { console.log(String(e).slice(0, 600)); void end(1); });
 const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
 // Name every slow graphics call, so a stuck driver can be told from a stuck game
 await page.addInitScript(() => { const P = WebGL2RenderingContext.prototype; for (const n of ['getProgramInfoLog', 'getProgramParameter', 'getUniformLocation', 'drawElements', 'drawElementsInstanced', 'texSubImage2D', 'texStorage2D', 'readPixels']) { const f = P[n]; P[n] = function (...a) { const s = performance.now(), r = f.apply(this, a), d = performance.now() - s; if (d > 1500) console.info(`slow gl.${n} ${(d / 1000).toFixed(1)} s`); return r; }; } });
-const quality = process.env.QUALITY; if (quality) await page.addInitScript((q) => localStorage.setItem('cold-perimeter/settings', JSON.stringify({ v: 1, s: { quality: q } })), quality);
+const quality = process.env.QUALITY; if (quality) await page.addInitScript((q) => localStorage.setItem('cold-perimeter/settings', JSON.stringify({ v: 2, s: { quality: q } })), quality);
 const problems = [];
 page.on('console', (m) => { if (m.text().startsWith('slow gl')) console.log(m.text()); if (m.type() === 'error' || m.type() === 'warning') problems.push(m.text()); }); page.on('pageerror', (e) => problems.push(String(e.stack ?? e).slice(0, 500)));
 const placeOf = (n) => (n.startsWith('o_') ? 'outpost' : n.startsWith('m_') ? 'cold_open' : 'yard');
 for (const place of ['cold_open', 'outpost', 'yard']) {
   const mine = names.filter((n) => n in poses && placeOf(n) === place); if (!mine.length) continue;
-  const t0 = Date.now(); await page.goto(`${url}?mute&seed=1&place=${place}`); await page.waitForFunction(() => window.__COLD__?.state === 'MENU', null, { timeout: 60000, polling: 250 }).catch(async (e) => { console.log(problems.join('\n').slice(0, 1500), await page.evaluate(() => document.body.innerText)); throw e; });
+  const t0 = Date.now(); await page.goto(`${url}?mute&seed=1&place=${place}`); await page.waitForFunction(() => window.__COLD__?.state === 'MENU', null, { timeout: 95000, polling: 250 }).catch(async (e) => { console.log(problems.join('\n').slice(0, 1500), await page.evaluate(() => document.body.innerText)); throw e; });
   console.log(`${place}: menu after ${((Date.now() - t0) / 1000).toFixed(1)} s`);
   const menu = { yard: 'menu', outpost: 'o_menu', cold_open: 'm_menu' }[place]; if (mine.includes(menu)) { await page.waitForTimeout(300); await page.screenshot({ path: `shots/${menu}.png` }); }
   await page.evaluate(() => window.__COLD__.play());
@@ -153,4 +155,4 @@ for (const place of ['cold_open', 'outpost', 'yard']) {
 }
 console.log(problems.length ? `PROBLEMS\n${[...new Set(problems.map((p) => (p.match(/ERROR: .*|^.{0,300}/g) ?? [p]).slice(0, 6).join('\n')))].slice(0, 8).join('\n')}` : 'No console errors or warnings');
 console.log(await page.evaluate(() => { const g = document.querySelector('canvas').getContext('webgl2'); const e = g?.getExtension('WEBGL_debug_renderer_info'); return e ? g.getParameter(e.UNMASKED_RENDERER_WEBGL) : 'renderer unknown'; }));
-await browser.close(); await server.close();
+await browser.close(); await server?.close();

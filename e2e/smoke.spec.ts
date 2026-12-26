@@ -114,6 +114,9 @@ test('production build: clean console, no test hook, nothing from other servers'
   await menu(page, 'http://localhost:5185/', 'Begin COLD OPEN'); expect(await page.evaluate(() => '__COLD__' in window)).toBe(false);
   await page.getByRole('button', { name: 'Go to the range' }).click(); await expect(page.getByRole('button', { name: 'Enter the range' })).toBeEnabled({ timeout: 40000 });
   await page.getByRole('button', { name: 'Go to the outpost' }).click(); await expect(page.getByRole('button', { name: 'Enter the outpost' })).toBeEnabled({ timeout: 40000 });
-  await page.getByRole('button', { name: 'Enter the outpost' }).click(); await page.waitForTimeout(1500);
+  await page.getByRole('button', { name: 'Enter the outpost' }).click(); await page.waitForTimeout(1500); expect(errors).toEqual([]); expect(outside).toEqual([]);
+});
+test('production build: COLD OPEN starts cleanly', async ({ page }) => {
+  const errors = watch(page), outside: string[] = []; page.on('request', (r) => { if (!r.url().startsWith('http://localhost:5185') && !/^(data|blob):/.test(r.url())) outside.push(r.url()); });
   await page.goto('http://localhost:5185/'); await expect(page.getByRole('button', { name: 'Begin COLD OPEN' })).toBeEnabled({ timeout: 40000 }); await page.getByRole('button', { name: 'Begin COLD OPEN' }).click(); await page.waitForTimeout(2500); expect(errors).toEqual([]); expect(outside).toEqual([]);
 });

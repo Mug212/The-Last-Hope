@@ -351,13 +351,18 @@ export class Arms {
     this.fire(g);
   }
 
+  /** How far a round may stray from the barrel's line right now, in radians. The aiming cross opens by the same amount. */
+  cone(): number {
+    const d = this.current.def, a = tuning.aim, hip = 1 - this.view.ads, moving = this.player.gait === 'still' ? 0 : 1;
+    return d.spread + hip * a.hipSpread + moving * a.moveSpread * (0.25 + 0.75 * hip) + (this.player.grounded ? 0 : 0.05);
+  }
+
   private fire(g: Gun): void {
     const d = g.def, p = this.player, v = this.view, a = tuning.aim;
     p.eyeAt(this.eye);
     const zero = zeroAngle(d);
     const hip = 1 - v.ads;
-    const moving = p.gait === 'still' ? 0 : 1;
-    const cone = d.spread + hip * a.hipSpread + moving * a.moveSpread * (0.25 + 0.75 * hip) + (p.grounded ? 0 : 0.05);
+    const cone = this.cone();
     dirFromAngles(
       this.dir,
       p.yaw + v.camYaw + v.yaw + v.kickYaw * hip + this.rng.spread() * cone,

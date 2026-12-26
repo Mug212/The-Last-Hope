@@ -9,7 +9,7 @@ import type { Acoustic } from '../sim/world';
 import { BvhWorld } from './bvh';
 import { Rng } from '../core/rng';
 import { newHit } from '../sim/world';
-import { isWood, plant, ROCK, scatterRocks, Terrain, TRUNK, type Rock, type Tree } from './terrain';
+import { isWood, plant, ROCK, scatterRocks, STEM, Terrain, TRUNK, type Rock, type Tree } from './terrain';
 import type { Nav } from '../ai/nav';
 import { daylight } from '../sim/lamps';
 import { SUN_DIR } from './sun';
@@ -91,21 +91,24 @@ export function buildLevel(raw: unknown, seed = 1, nav?: (solid: BufferGeometry,
     for (let i = 0; i < n; i++) { uv[i * 2] = g.position[i * 3]!; uv[i * 2 + 1] = g.position[i * 3 + 2]!; }
     geometry.setAttribute('position', new BufferAttribute(g.position, 3)); geometry.setAttribute('normal', new BufferAttribute(g.normal, 3)); geometry.setAttribute('uv', new BufferAttribute(uv, 2));
     geometry.setAttribute('solid', new BufferAttribute(new Float32Array(n).fill(surfaceOf.length), 1)); geometry.setIndex(new BufferAttribute(g.index, 1));
-    surfaceOf.push('snow'); all.push(geometry); phys.addMesh(g.position, g.index); ground = { geometry, cols: g.cols, rows: g.rows };
+    surfaceOf.push(file.season === 'summer' ? 'grass' : 'snow'); all.push(geometry); phys.addMesh(g.position, g.index); ground = { geometry, cols: g.cols, rows: g.rows };
   }
   // Trees keep clear of everything built, and of the level places in the ground
-  const keep = solids.map((s) => ({ x: s.p[0], z: s.p[2], r: Math.hypot(s.d[0]!, (s.d as number[])[2] ?? s.d[0]!) / 2 + 2.2 })).filter((k) => k.r < 90);
-  const blocked = (x: number, z: number): boolean => (file.terrain?.flats.some((f) => x > f.r[0] - 4 && x < f.r[2] + 4 && z > f.r[1] - 4 && z < f.r[3] + 4) ?? false) || keep.some((k) => Math.hypot(k.x - x, k.z - z) < k.r);
+  const keep = solids.map((s) => ({ x: s.p[0], z: s.p[2], r: Math.hypot(s.d[0]!, (s.d as number[])[2] ?? s.d[0]!) / 2 + 2.2 })).filter((k) => k.r < 90), squares = new Map<number, typeof keep>();
+  for (const k of keep) for (let i = Math.floor((k.x - k.r) / 8); i <= (k.x + k.r) / 8; i++) for (let j = Math.floor((k.z - k.r) / 8); j <= (k.z + k.r) / 8; j++) { const at = i * 4096 + j; (squares.get(at) ?? squares.set(at, []).get(at)!).push(k); }
+  const blocked = (x: number, z: number): boolean => (file.terrain?.flats.some((f) => x > f.r[0] - 4 && x < f.r[2] + 4 && z > f.r[1] - 4 && z < f.r[3] + 4) ?? false) || (squares.get(Math.floor(x / 8) * 4096 + Math.floor(z / 8))?.some((k) => Math.hypot(k.x - x, k.z - z) < k.r) ?? false);
   const rng = new Rng(file.terrain?.seed ?? 7), trees = plant(file.pines, terrain, blocked, () => rng.next()), rim = file.terrain?.rim;
   const trunk = surfaceOf.length; surfaceOf.push('wood');
   for (const t of trees) {
     if (rim && (t.x < rim[0] - 30 || t.x > rim[2] + 30 || t.z < rim[1] - 30 || t.z > rim[3] + 30)) continue; // nobody can get there
-    const r = TRUNK[t.kind]! * t.scale, h = (t.kind > 2 ? 9 : 4.5) * t.scale, g = new CylinderGeometry(r * 0.7, r, h, 7).translate(t.x, t.y + h / 2, t.z);
+    const r = TRUNK[t.kind]! * t.scale, h = STEM[t.kind]! * t.scale, g = new CylinderGeometry(r * 0.7, r, h, 7).translate(t.x, t.y + h / 2, t.z);
     g.setAttribute('solid', new BufferAttribute(new Float32Array(g.getAttribute('position').count).fill(trunk), 1)); all.push(g);
     phys.addCylinder(v3(t.x, t.y + h / 2, t.z), r, h / 2);
   }
   const stone = surfaceOf.length; surfaceOf.push('concrete');
-  const rocks = terrain && rim ? scatterRocks(190, rim, terrain, (x, z) => blocked(x, z) || trees.some((t) => Math.abs(t.x - x) < 1.4 && Math.abs(t.z - z) < 1.4), () => rng.next()) : [];
+  const byPlace = new Map<number, Tree[]>(); for (const t of trees) { const at = Math.floor(t.x / 3) * 4096 + Math.floor(t.z / 3); (byPlace.get(at) ?? byPlace.set(at, []).get(at)!).push(t); }
+  const inStem = (x: number, z: number): boolean => { for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) if (byPlace.get((Math.floor(x / 3) + i) * 4096 + Math.floor(z / 3) + j)?.some((t) => Math.abs(t.x - x) < 1.4 && Math.abs(t.z - z) < 1.4)) return true; return false; };
+  const rocks = terrain && rim ? scatterRocks(190, rim, terrain, (x, z) => blocked(x, z) || inStem(x, z), () => rng.next()) : [];
   for (const r of rocks) {
     const [w, h, d] = ROCK[r.kind]!, ball = new IcosahedronGeometry(1, 1), g = mergeVertices(ball.deleteAttribute('normal').deleteAttribute('uv') as BufferGeometry); ball.dispose();
     g.scale((w / 2) * r.scale * 0.88, h * r.scale * 0.94, (d / 2) * r.scale * 0.88).rotateY(r.yaw).translate(r.x, r.y, r.z); g.computeVertexNormals();

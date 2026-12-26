@@ -20,16 +20,27 @@ export interface TerrainSpec {
   cell?: number;
 }
 export type Pull = { r: Rect; y: number; fade: number | [number, number, number, number] } | { p: [number, number, number][]; w: number; fade: number };
-/** One tree. `kind` 0 to 2 are young firs with branches to the ground, 3 to 5 are tall. */
+/** One tree. `kind` 0 to 2 are young firs with branches to the ground, 3 to 5 are tall, 6 to 8 are broadleaf: walnut, poplar, apricot. */
 export interface Tree { x: number; y: number; z: number; kind: number; yaw: number; scale: number }
-export const TRUNK = [0.09, 0.08, 0.06, 0.27, 0.24, 0.17] as const;
+export const TRUNK = [0.09, 0.08, 0.06, 0.27, 0.24, 0.17, 0.27, 0.2, 0.13] as const;
+/** How high the bare trunk is that stops a bullet, at scale 1. */
+export const STEM = [4.5, 4.5, 4.5, 9, 9, 9, 5, 14, 2.4] as const;
 
-const st = (a: number, b: number, x: number): number => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-const outside = (r: Rect, x: number, z: number): number => Math.hypot(Math.max(r[0] - x, 0, x - r[2]), Math.max(r[1] - z, 0, z - r[3]));
+const st = (a: number, b: number, x: number): number => { const u = (x - a) / (b - a), t = u < 0 ? 0 : u > 1 ? 1 : u; return t * t * (3 - 2 * t); };
+const outside = (r: Rect, x: number, z: number): number => { const a = x < r[0] ? r[0] - x : x > r[2] ? x - r[2] : 0, b = z < r[1] ? r[1] - z : z > r[3] ? z - r[3] : 0; return a === 0 ? b : b === 0 ? a : Math.sqrt(a * a + b * b); };
 
 export class Terrain {
   readonly spec: TerrainSpec;
-  constructor(spec: TerrainSpec) { this.spec = spec; }
+  /** How far each pull and each bank reaches, so most places skip most of them. */
+  private pulls: { q: Pull; box: Rect }[]; private banks: { m: TerrainSpec['mounds'][number]; box: Rect; c: number; s: number }[];
+  constructor(spec: TerrainSpec) {
+    this.spec = spec;
+    this.pulls = (spec.shape ?? []).map((q) => {
+      if ('r' in q) { const f = typeof q.fade === 'number' ? [q.fade, q.fade, q.fade, q.fade] : q.fade; return { q, box: [q.r[0] - f[0]!, q.r[1] - f[1]!, q.r[2] + f[2]!, q.r[3] + f[3]!] }; }
+      const e = q.w + q.fade, xs = q.p.map((p) => p[0]), zs = q.p.map((p) => p[2]); return { q, box: [Math.min(...xs) - e, Math.min(...zs) - e, Math.max(...xs) + e, Math.max(...zs) + e] };
+    });
+    this.banks = spec.mounds.map((m) => { const a = ((m.r ?? 0) * Math.PI) / 180, R = Math.hypot(m.d[0], m.d[1]) / 2; return { m, box: [m.p[0] - R, m.p[1] - R, m.p[0] + R, m.p[1] + R], c: Math.cos(a), s: Math.sin(a) }; });
+  }
   private hash(ix: number, iz: number): number {
     let h = Math.imul(ix, 374761393) ^ Math.imul(iz, 668265263) ^ Math.imul(this.spec.seed, 1442695041);
     h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
@@ -45,25 +56,27 @@ export class Terrain {
     let mask = 1; for (const f of s.flats) mask = Math.min(mask, st(0, f.fade, outside(f.r, x, z)));
     const n = this.noise(x / 46, z / 46) * 0.62 + this.noise(x / 17 + 9, z / 17) * 0.28 + this.noise(x / 6, z / 6 + 5) * 0.1;
     let h = (n - 0.32) * s.roll * mask, bank = 0;
-    for (const m of s.mounds) {
-      const a = ((m.r ?? 0) * Math.PI) / 180, dx = x - m.p[0], dz = z - m.p[1], u = Math.abs(dx * Math.cos(a) - dz * Math.sin(a)) / (m.d[0] / 2), v = Math.abs(dx * Math.sin(a) + dz * Math.cos(a)) / (m.d[1] / 2);
+    for (const { m, box: b, c, s: s_ } of this.banks) {
+      if (x < b[0] || x > b[2] || z < b[1] || z > b[3]) continue;
+      const dx = x - m.p[0], dz = z - m.p[1], u = Math.abs(dx * c - dz * s_) / (m.d[0] / 2), v = Math.abs(dx * s_ + dz * c) / (m.d[1] / 2);
       if (u < 1 && v < 1) bank = Math.max(bank, m.h * st(1, 0.42, u) * st(1, 0.42, v));
     }
-    h += bank; for (const q of s.shape ?? []) h = this.pull(q, x, z, h);
+    h += bank; for (const { q, box: b } of this.pulls) if (x >= b[0] && x <= b[2] && z >= b[1] && z <= b[3]) h = this.pull(q, x, z, h);
     const d = outside(s.rim, x, z);
     if (d > 0) { const e = Math.max(0, d + (this.noise(x / 60 + 3, z / 60) - 0.5) * 46 * st(0, 30, d)); h += e * 0.09 + st(34, 62, e) * (30 + this.noise(x / 80, z / 80 + 7) * 16) + Math.max(0, e - 48) * 0.13; }
     return h;
   }
   private pull(q: Pull, x: number, z: number, h: number): number {
     if ('r' in q) {
-      const f = typeof q.fade === 'number' ? [q.fade, q.fade, q.fade, q.fade] : q.fade, u = Math.max((q.r[0] - x) / f[0]!, 0, (x - q.r[2]) / f[2]!), v = Math.max((q.r[1] - z) / f[1]!, 0, (z - q.r[3]) / f[3]!), d = Math.hypot(u, v);
+      const f = typeof q.fade === 'number' ? [q.fade, q.fade, q.fade, q.fade] : q.fade, u = Math.max((q.r[0] - x) / f[0]!, 0, (x - q.r[2]) / f[2]!), v = Math.max((q.r[1] - z) / f[1]!, 0, (z - q.r[3]) / f[3]!), d = Math.sqrt(u * u + v * v);
       return d >= 1 ? h : h + (q.y - h) * (1 - st(0, 1, d));
     }
-    let best = 1e9, y = 0;
+    let best = 1e18, y = 0;
     for (let i = 1; i < q.p.length; i++) {
-      const a = q.p[i - 1]!, b = q.p[i]!, dx = b[0] - a[0], dz = b[2] - a[2], t = Math.min(1, Math.max(0, ((x - a[0]) * dx + (z - a[2]) * dz) / (dx * dx + dz * dz))), d = Math.hypot(x - a[0] - dx * t, z - a[2] - dz * t);
+      const a = q.p[i - 1]!, b = q.p[i]!, dx = b[0] - a[0], dz = b[2] - a[2], t = Math.min(1, Math.max(0, ((x - a[0]) * dx + (z - a[2]) * dz) / (dx * dx + dz * dz))), ex = x - a[0] - dx * t, ez = z - a[2] - dz * t, d = ex * ex + ez * ez;
       if (d < best) { best = d; y = a[1] + (b[1] - a[1]) * t; }
     }
+    best = Math.sqrt(best);
     return best >= q.w + q.fade ? h : h + (y - h) * (1 - st(0, q.fade, best - q.w));
   }
   /** Up component of the ground normal: 1 is level. */
@@ -91,17 +104,17 @@ export class Terrain {
 }
 
 /** Forest that thins into clearings. The same level file always gives the same trees. */
-export function plant(fields: { x: [number, number]; z: [number, number]; n: number }[], ground: Terrain | null, blocked: (x: number, z: number) => boolean, random: () => number): Tree[] {
+export function plant(fields: { x: [number, number]; z: [number, number]; n: number; leafy?: number; thick?: boolean }[], ground: Terrain | null, blocked: (x: number, z: number) => boolean, random: () => number): Tree[] {
   const out: Tree[] = [], cell = 3, taken = new Map<string, Tree[]>();
   for (const f of fields) for (let k = 0, tries = 0; k < f.n && tries < f.n * 14; tries++) {
     const x = f.x[0] + (f.x[1] - f.x[0]) * random(), z = f.z[0] + (f.z[1] - f.z[0]) * random(), roll = random(), size = random(), yaw = random() * Math.PI * 2;
     const dense = ground ? ground.noise(x / 27 + 40, z / 27) : 0.6;
-    if (dense < 0.3 + 0.25 * random() || blocked(x, z) || (ground && ground.up(x, z) < 0.74)) continue;
-    const tall = dense > 0.56 ? roll < 0.72 : roll < 0.2, kind = (tall ? 3 : 0) + Math.floor(((roll * 97) % 1) * 3), gap = tall ? 2.5 : 1.9;
+    if (dense < (f.thick ? 0.08 : 0.3) + 0.25 * random() || blocked(x, z) || (ground && ground.up(x, z) < (f.thick ? 0.42 : 0.74))) continue;
+    const leafy = !!f.leafy && (roll * 53) % 1 < f.leafy, which = (roll * 131) % 1, tall = !leafy && (dense > 0.56 ? roll < 0.72 : roll < 0.2), kind = leafy ? (which < 0.55 ? 6 : which < 0.8 ? 7 : 8) : (tall ? 3 : 0) + Math.floor(((roll * 97) % 1) * 3), gap = leafy ? (kind === 7 ? 2.6 : 3) : tall ? 2.5 : 1.9;
     const cx = Math.floor(x / cell), cz = Math.floor(z / cell); let near = false;
     for (let i = -1; i < 2 && !near; i++) for (let j = -1; j < 2 && !near; j++) for (const t of taken.get(`${cx + i},${cz + j}`) ?? []) if (Math.hypot(t.x - x, t.z - z) < gap) { near = true; break; }
     if (near) continue;
-    const t: Tree = { x, z, y: (ground?.height(x, z) ?? 0) - 0.06, kind, yaw, scale: tall ? 0.78 + size * 0.42 : 0.42 + size * 0.75 };
+    const t: Tree = { x, z, y: (ground?.height(x, z) ?? 0) - 0.06, kind, yaw, scale: leafy ? 0.72 + size * 0.5 : tall ? 0.78 + size * 0.42 : 0.42 + size * 0.75 };
     out.push(t); const key = `${cx},${cz}`; (taken.get(key) ?? taken.set(key, []).get(key)!).push(t); k++;
   }
   return out;

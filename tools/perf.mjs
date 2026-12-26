@@ -19,7 +19,7 @@ for (const quality of process.argv[2] ? [process.argv[2]] : ['low', 'medium']) {
   let page;
   for (const place of process.argv[3] ? [process.argv[3]] : ['cold_open', 'outpost', 'yard']) {
     await page?.close(); page = await browser.newPage({ viewport: { width: 1920, height: 1080 } }); // a fresh page, because Low also loads smaller pictures
-    await page.addInitScript((q) => { localStorage.setItem('cold-perimeter/settings', JSON.stringify({ v: 1, s: { quality: q } })); window.__marks = []; const t = setInterval(() => { const s = document.querySelector('.foot div:last-child')?.textContent; const m = window.__marks; if (s && m.at(-1)?.[0] !== s) m.push([s, Math.round(performance.now())]); if (s?.startsWith('Ready')) clearInterval(t); }, 10); }, quality);
+    await page.addInitScript((q) => { localStorage.setItem('cold-perimeter/settings', JSON.stringify({ v: 2, s: { quality: q } })); window.__marks = []; const t = setInterval(() => { const s = document.querySelector('.foot div:last-child')?.textContent; const m = window.__marks; if (s && m.at(-1)?.[0] !== s) m.push([s, Math.round(performance.now())]); if (s?.startsWith('Ready')) clearInterval(t); }, 10); }, quality);
     await page.goto(`${server.resolvedUrls.local[0]}?seed=1&place=${place}`); await page.waitForFunction(() => window.__COLD__?.state === 'MENU', null, { timeout: 90000, polling: 250 });
     console.log(`\n${quality}, ${place}: ${await page.evaluate(tools)}\n  boot`, JSON.stringify(await page.evaluate(() => window.__marks.filter((m, i, a) => i === 0 || m[0] !== a[i - 1][0]))));
     await page.evaluate(() => window.__COLD__.play());

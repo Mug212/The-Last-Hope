@@ -22,13 +22,13 @@ test('trees and rocks stand on the ground, clear of the firing lanes', () => {
   }
 });
 
-test('what looks solid stops a bullet: trunks as wood, rock as stone, ground as snow', () => {
+test('what looks solid stops a bullet: trunks as wood, rock as stone, ground as grass', () => {
   const t = l.trees.find((x) => x.kind > 2 && Math.abs(x.x) < 60 && x.z > -300 && x.z < -60)!, r = l.rocks.find((x) => x.kind < 6)!;
   expect(l.sim.world.cast(t.x - 1, t.y + 1.4, t.z, 1, 0, 0, 3, hit)).toBe(true);
   expect(hit.surface).toBe('wood'); expect(hit.dist).toBeCloseTo(1 - TRUNK[t.kind]! * t.scale, 1);
   const top = ROCK[r.kind]![1] * r.scale;
   expect(l.sim.world.cast(r.x, r.y + top + 3, r.z, 0, -1, 0, 10, hit)).toBe(true); expect(hit.surface).toBe('concrete'); expect(Math.abs(hit.dist - 3)).toBeLessThan(0.2 * top + 0.05);
-  expect(l.sim.world.cast(0, 5, -150, 0, -1, 0, 20, hit)).toBe(true); expect(hit.surface).toBe('snow'); expect(5 - hit.dist).toBeCloseTo(l.terrain!.height(0, -150), 1);
+  expect(l.sim.world.cast(0, 5, -150, 0, -1, 0, 20, hit)).toBe(true); expect(hit.surface).toBe('grass'); expect(5 - hit.dist).toBeCloseTo(l.terrain!.height(0, -150), 1);
 });
 
 test('nobody can walk out of the valley', () => {

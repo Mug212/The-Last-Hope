@@ -50,24 +50,33 @@ Processed in Blender by `tools/blender/`: reduced, re-baked, recombined.
 | `concrete_floor_worn_001` | [polyhaven.com/a/concrete_floor_worn_001](https://polyhaven.com/a/concrete_floor_worn_001) | Dimitrios Savva, Rico Cilliers | CC0 1.0 | 2026-12-25 |
 | `concrete_road_barrier_02` | [polyhaven.com/a/concrete_road_barrier_02](https://polyhaven.com/a/concrete_road_barrier_02) | Amal Kumar | CC0 1.0 | 2026-12-25 |
 | `concrete_wall_008` | [polyhaven.com/a/concrete_wall_008](https://polyhaven.com/a/concrete_wall_008) | Dario Barresi, Charlotte Baglioni | CC0 1.0 | 2026-12-25 |
+| `corrugated_iron` | [polyhaven.com/a/corrugated_iron](https://polyhaven.com/a/corrugated_iron) | Jenelle van Heerden, Dimitrios Savva | CC0 1.0 | 2026-12-25 |
 | `dead_tree_trunk` | [polyhaven.com/a/dead_tree_trunk](https://polyhaven.com/a/dead_tree_trunk) | Rob Tuytel | CC0 1.0 | 2026-12-25 |
 | `denim_fabric` | [polyhaven.com/a/denim_fabric](https://polyhaven.com/a/denim_fabric) | Rob Tuytel | CC0 1.0 | 2026-12-25 |
 | `dry_branches_medium_01` | [polyhaven.com/a/dry_branches_medium_01](https://polyhaven.com/a/dry_branches_medium_01) | Rico Cilliers | CC0 1.0 | 2026-12-25 |
+| `fern_02` | [polyhaven.com/a/fern_02](https://polyhaven.com/a/fern_02) | Rob Tuytel, Rico Cilliers | CC0 1.0 | 2026-12-25 |
 | `fir_sapling_medium` | [polyhaven.com/a/fir_sapling_medium](https://polyhaven.com/a/fir_sapling_medium) | Rob Tuytel, Rico Cilliers | CC0 1.0 | 2026-12-25 |
 | `fir_tree_01` | [polyhaven.com/a/fir_tree_01](https://polyhaven.com/a/fir_tree_01) | Rob Tuytel, Rico Cilliers | CC0 1.0 | 2026-12-25 |
 | `grass_medium_01` | [polyhaven.com/a/grass_medium_01](https://polyhaven.com/a/grass_medium_01) | Rob Tuytel, Rico Cilliers | CC0 1.0 | 2026-12-25 |
 | `gravel_floor_02` | [polyhaven.com/a/gravel_floor_02](https://polyhaven.com/a/gravel_floor_02) | Jenelle van Heerden, Dimitrios Savva | CC0 1.0 | 2026-12-25 |
 | `green_metal_rust` | [polyhaven.com/a/green_metal_rust](https://polyhaven.com/a/green_metal_rust) | Rob Tuytel | CC0 1.0 | 2026-12-25 |
 | `hessian_230` | [polyhaven.com/a/hessian_230](https://polyhaven.com/a/hessian_230) | colormass, Rico Cilliers | CC0 1.0 | 2026-12-25 |
+| `leafy_grass` | [polyhaven.com/a/leafy_grass](https://polyhaven.com/a/leafy_grass) | Charlotte Baglioni | CC0 1.0 | 2026-12-25 |
+| `medieval_red_brick` | [polyhaven.com/a/medieval_red_brick](https://polyhaven.com/a/medieval_red_brick) | Rob Tuytel | CC0 1.0 | 2026-12-25 |
 | `metal_grate_rusty` | [polyhaven.com/a/metal_grate_rusty](https://polyhaven.com/a/metal_grate_rusty) | Rob Tuytel, Dimitrios Savva | CC0 1.0 | 2026-12-25 |
+| `nettle_plant` | [polyhaven.com/a/nettle_plant](https://polyhaven.com/a/nettle_plant) | Rob Tuytel, Rico Cilliers | CC0 1.0 | 2026-12-25 |
 | `poly_wool_herringbone` | [polyhaven.com/a/poly_wool_herringbone](https://polyhaven.com/a/poly_wool_herringbone) | colormass, Rico Cilliers | CC0 1.0 | 2026-12-25 |
 | `rock_face_03` | [polyhaven.com/a/rock_face_03](https://polyhaven.com/a/rock_face_03) | Dario Barresi, Rico Cilliers | CC0 1.0 | 2026-12-25 |
 | `rock_moss_set_01` | [polyhaven.com/a/rock_moss_set_01](https://polyhaven.com/a/rock_moss_set_01) | Kless Gyzen | CC0 1.0 | 2026-12-25 |
 | `rock_moss_set_02` | [polyhaven.com/a/rock_moss_set_02](https://polyhaven.com/a/rock_moss_set_02) | Kless Gyzen | CC0 1.0 | 2026-12-25 |
 | `rusty_metal_02` | [polyhaven.com/a/rusty_metal_02](https://polyhaven.com/a/rusty_metal_02) | Rob Tuytel | CC0 1.0 | 2026-12-25 |
 | `service_pistol` | [polyhaven.com/a/service_pistol](https://polyhaven.com/a/service_pistol) | Mateusz Sadek | CC0 1.0 | 2026-12-25 |
+| `shrub_01` | [polyhaven.com/a/shrub_01](https://polyhaven.com/a/shrub_01) | Rico Cilliers | CC0 1.0 | 2026-12-25 |
+| `shrub_04` | [polyhaven.com/a/shrub_04](https://polyhaven.com/a/shrub_04) | Rico Cilliers | CC0 1.0 | 2026-12-25 |
 | `snow_02` | [polyhaven.com/a/snow_02](https://polyhaven.com/a/snow_02) | Rob Tuytel | CC0 1.0 | 2026-12-25 |
+| `stone_wall` | [polyhaven.com/a/stone_wall](https://polyhaven.com/a/stone_wall) | Dario Barresi, Charlotte Baglioni | CC0 1.0 | 2026-12-25 |
 | `table_mountain_1_puresky` | [polyhaven.com/a/table_mountain_1_puresky](https://polyhaven.com/a/table_mountain_1_puresky) | Greg Zaal, Jarod Guest | CC0 1.0 | 2026-12-25 |
+| `tree_small_02` | [polyhaven.com/a/tree_small_02](https://polyhaven.com/a/tree_small_02) | Rico Cilliers | CC0 1.0 | 2026-12-25 |
 | `tree_stump_01` | [polyhaven.com/a/tree_stump_01](https://polyhaven.com/a/tree_stump_01) | Rob Tuytel | CC0 1.0 | 2026-12-25 |
 | `weathered_planks` | [polyhaven.com/a/weathered_planks](https://polyhaven.com/a/weathered_planks) | Dario Barresi, Dimitrios Savva | CC0 1.0 | 2026-12-25 |
 | `withered_grass` | [polyhaven.com/a/withered_grass](https://polyhaven.com/a/withered_grass) | Charlotte Baglioni | CC0 1.0 | 2026-12-25 |

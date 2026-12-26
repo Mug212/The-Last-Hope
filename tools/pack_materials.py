@@ -6,12 +6,15 @@ import sys
 MATS = {  # game name: scan, size, saturation, brightness
     'snow': ('snow_02', 1024, .5, 1.0), 'concrete': ('concrete_wall_008', 1024, .45, .95), 'wood': ('weathered_planks', 1024, .9, 1.35), 'metal': ('green_metal_rust', 1024, .7, .9),
     'grating': ('metal_grate_rusty', 512, .55, .7), 'gravel': ('gravel_floor_02', 1024, .8, .8), 'earth': ('brown_mud_rocks_01', 1024, .9, 1.0), 'grass': ('withered_grass', 1024, .9, .85), 'rock': ('rock_face_03', 1024, .3, .75),
-    'hessian': ('hessian_230', 512, .8, .9), 'leather': ('brown_leather', 512, .75, .8), 'wool': ('poly_wool_herringbone', 512, 1, 1), 'cloth': ('denim_fabric', 512, .0, .9), 'rust': ('rusty_metal_02', 512, .8, .8)}
-for k, (src, size, sat, bri) in ({} if 'sky' in sys.argv else MATS).items():
+    'hessian': ('hessian_230', 512, .8, .9), 'leather': ('brown_leather', 512, .75, .8), 'wool': ('poly_wool_herringbone', 512, 1, 1), 'cloth': ('denim_fabric', 512, .0, .9), 'rust': ('rusty_metal_02', 512, .8, .8),
+    'meadow': ('leafy_grass', 1024, .95, 1.0), 'litter': ('brown_mud_leaves_01', 1024, .8, .8), 'stone': ('stone_wall', 1024, .6, .95), 'brick': ('medieval_red_brick', 1024, .75, .9), 'tin': ('corrugated_iron', 1024, .3, 1.15)}
+only = [a for a in sys.argv[1:] if a in MATS]   # names after the script pack just those
+for k, (src, size, sat, bri) in ({} if 'sky' in sys.argv else {n: MATS[n] for n in only} if only else MATS).items():
     c = Image.open(f'{S}{src}/diff.jpg').convert('RGB'); c = ImageEnhance.Brightness(ImageEnhance.Color(c).enhance(sat)).enhance(bri)
     if k == 'snow':   # keep the crust, lose the twigs that would give the tiling away
         a = np.asarray(c).astype(float); lum = a.mean(2, keepdims=True); m = np.median(lum); a = a * np.where(lum < m - 14, (m - 14 + (lum - m + 14) * .18) / np.maximum(lum, 1), 1); c = Image.fromarray(np.clip(a * 1.22, 0, 255).astype('u1'))
     c.resize((size, size), Image.LANCZOS).save(f'{O}{k}_c.webp', quality=84); Image.open(f'{S}{src}/nor.jpg').convert('RGB').resize((size, size), Image.LANCZOS).save(f'{O}{k}_n.webp', quality=86); Image.open(f'{S}{src}/arm.jpg').convert('RGB').resize((512, 512), Image.LANCZOS).save(f'{O}{k}_r.webp', quality=82)
+if only: sys.exit()
 # Sky: upper half only, square-root coded so 8 bits are enough. Turned and stretched so its sun stands where the game's sun stands
 def read_hdr(p):
     f = open(p, 'rb')

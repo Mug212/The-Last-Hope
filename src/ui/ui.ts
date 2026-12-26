@@ -96,7 +96,7 @@ export class Ui {
     const pct = (v: number): string => `${Math.round(v * 100)}%`, x = (v: number): string => v.toFixed(2);
     range('sensitivity', 'Mouse sensitivity', 0.1, 4, 0.05, x); range('scopeSensitivity', 'Sensitivity when aiming', 0.2, 3, 0.05, x);
     range('fov', 'Field of view', 60, 110, 1, (v) => `${v}°`); range('volume', 'Volume', 0, 1, 0.01, pct); range('bob', 'Head movement', 0, 1, 0.05, pct);
-    pick('quality', 'Graphics', [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']]); pick('subtitles', 'Subtitles', [['on', 'On'], ['off', 'Off']]); pick('arc', 'Suspicion and hit direction', [['on', 'Shown'], ['off', 'Hidden']]); pick('numbers', 'Ammunition and health', [['on', 'Shown'], ['off', 'Hidden']]); pick('aim', 'Aim', [['hold', 'Hold'], ['toggle', 'Press']]); pick('crouch', 'Crouch', [['toggle', 'Press'], ['hold', 'Hold']]); pick('lean', 'Lean', [['hold', 'Hold'], ['toggle', 'Press']]); pick('invert', 'Look up and down', [['off', 'Normal'], ['on', 'Inverted']]);
+    pick('quality', 'Graphics, after a reload', [['auto', 'Automatic'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']]); pick('frames', 'Frames per second', [['30', '30'], ['60', '60'], ['all', 'No limit']]); pick('cross', 'Aiming cross', [['on', 'Shown'], ['off', 'Hidden']]); pick('subtitles', 'Subtitles', [['on', 'On'], ['off', 'Off']]); pick('arc', 'Suspicion and hit direction', [['on', 'Shown'], ['off', 'Hidden']]); pick('numbers', 'Ammunition and health', [['on', 'Shown'], ['off', 'Hidden']]); pick('aim', 'Aim', [['hold', 'Hold'], ['toggle', 'Press']]); pick('crouch', 'Crouch', [['toggle', 'Press'], ['hold', 'Hold']]); pick('lean', 'Lean', [['hold', 'Hold'], ['toggle', 'Press']]); pick('invert', 'Look up and down', [['off', 'Normal'], ['on', 'Inverted']]);
     const full = el('button', { type: 'button', cls: 'key', onclick: () => { void toggleFullscreen().then((on) => { full.textContent = on ? 'Leave' : 'Enter'; }); } }, 'Enter');
     rows.append(el('div', { cls: 'row' }, el('span', {}, 'Fullscreen'), full));
     return this.wide('Settings', rows);
@@ -137,12 +137,13 @@ class Hud {
   readonly map: MapView;
   private glass = el('div', { cls: 'glass', hidden: true }); private lens = ''; private zoomNote = el('p');
   private ammo = el('div', { cls: 'ammo' }); private body = el('div', { cls: 'body' }); private prompt = el('div', { cls: 'prompt' }); private hold = el('i'); private scope = el('div', { cls: 'scope', hidden: true });
+  private cross = el('div', { cls: 'cross', hidden: true }, el('i'), el('i'), el('i'), el('i'), el('b')); private gap = 12;
   private last = { ammo: '', body: '', prompt: '' };
   private shown = { ammo: 3, body: 3 };
   private svg = '';
   private shadow = { x: 0, y: 0 };
 
-  constructor(private s: Settings) { this.alerts = new Alerts(s); this.map = new MapView(s); this.root = el('div', { cls: 'hud', hidden: true }); this.root.append(this.scope, this.glass, this.map.root, this.alerts.root, this.ammo, this.body, this.prompt); }
+  constructor(private s: Settings) { this.alerts = new Alerts(s); this.map = new MapView(s); this.root = el('div', { cls: 'hud', hidden: true }); this.root.append(this.cross, this.scope, this.glass, this.map.root, this.alerts.root, this.ammo, this.body, this.prompt); }
   poke(): void { this.shown.ammo = this.shown.body = 3; }
 
   update(sim: Sim, dt: number, fovDeg: number, playing: boolean): void {
@@ -161,7 +162,15 @@ class Hud {
     const text = f ? f.label : t === 'ladder' ? 'Let go' : t === 'rappel' ? 'Unclip' : t === 'zip' ? 'Drop' : '', pk = f ? k.interact : k.hop, tap = f?.tap ?? '', pkey = text + pk + (f?.hold ?? 0) + tap;
     if (pkey !== this.last.prompt) { this.last.prompt = pkey; this.prompt.replaceChildren(...(text ? [el('kbd', {}, keyName(pk)), el('span', {}, f && f.hold > 0 ? `${tap ? `Tap: ${tap.toLowerCase()}. ` : ''}Hold: ${text.toLowerCase()}` : text), this.hold] : [])); }
     this.hold.style.width = `${sim.holdT * 100}%`;
-    this.drawScope(sim, fovDeg); this.drawGlass(sim); this.map.update(sim, dt, sim.player.yaw);
+    this.drawCross(sim, fovDeg, dt, playing); this.drawScope(sim, fovDeg); this.drawGlass(sim); this.map.update(sim, dt, sim.player.yaw);
+  }
+
+  /** Where the barrel points when he fires from the hip. It trails the view, sways and opens exactly as the shots do, and goes away once he looks through the sights. */
+  private drawCross(sim: Sim, fov: number, dt: number, playing: boolean): void {
+    const a = sim.arms, v = a.view, p = sim.player, on = this.s.cross === 'on' && playing && v.ads < 0.55 && v.lowered < 0.35 && v.blocked < 0.5 && !p.busy && !p.glass && !p.reading && !p.dead; this.cross.hidden = !on; if (!on) return;
+    const f = innerHeight / 2 / Math.tan((fov * DEG) / 2), hip = 1 - v.ads, x = -Math.tan(v.yaw + v.kickYaw * hip) * f, y = -Math.tan(v.pitch + v.kickPitch * hip * 0.5) * f;
+    this.gap += (Math.max(5, Math.min(60, a.cone() * f)) - this.gap) * Math.min(1, dt * 14);
+    this.cross.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`; this.cross.style.setProperty('--g', `${this.gap.toFixed(1)}px`); this.cross.style.opacity = `${Math.min(1, (0.55 - v.ads) * 4).toFixed(2)}`;
   }
 
   /** Two old lenses, not quite in line. A ring closes while he makes sure of a man. */

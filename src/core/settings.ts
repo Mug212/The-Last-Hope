@@ -13,16 +13,16 @@ export const defaultKeys: Record<Action, string> = {
 };
 export interface Settings {
   sensitivity: number; scopeSensitivity: number; fov: number; volume: number; bob: number;
-  quality: 'low' | 'medium' | 'high'; subtitles: 'on' | 'off'; arc: 'on' | 'off'; numbers: 'on' | 'off'; aim: 'hold' | 'toggle'; crouch: 'hold' | 'toggle'; lean: 'hold' | 'toggle'; invert: 'off' | 'on';
+  quality: 'auto' | 'low' | 'medium' | 'high'; frames: '30' | '60' | 'all'; cross: 'on' | 'off'; subtitles: 'on' | 'off'; arc: 'on' | 'off'; numbers: 'on' | 'off'; aim: 'hold' | 'toggle'; crouch: 'hold' | 'toggle'; lean: 'hold' | 'toggle'; invert: 'off' | 'on';
   keys: Record<Action, string>;
 }
 export const defaults = (): Settings => ({
-  sensitivity: 1, scopeSensitivity: 1, fov: 90, volume: 0.8, bob: 1, quality: 'medium', subtitles: 'on', arc: 'on', numbers: 'on', aim: 'hold', crouch: 'toggle', lean: 'hold', invert: 'off', keys: { ...defaultKeys },
+  sensitivity: 1, scopeSensitivity: 1, fov: 90, volume: 0.8, bob: 1, quality: 'auto', frames: '60', cross: 'on', subtitles: 'on', arc: 'on', numbers: 'on', aim: 'hold', crouch: 'toggle', lean: 'hold', invert: 'off', keys: { ...defaultKeys },
 });
 
-const KEY = 'cold-perimeter/settings', VERSION = 1;
+const KEY = 'cold-perimeter/settings', VERSION = 2;
 const range: Partial<Record<keyof Settings, [number, number]>> = { sensitivity: [0.1, 4], scopeSensitivity: [0.2, 3], fov: [60, 110], volume: [0, 1], bob: [0, 1] };
-const choice: Partial<Record<keyof Settings, string[]>> = { quality: ['low', 'medium', 'high'], subtitles: ['on', 'off'], arc: ['on', 'off'], numbers: ['on', 'off'], aim: ['hold', 'toggle'], crouch: ['hold', 'toggle'], lean: ['hold', 'toggle'], invert: ['off', 'on'] };
+const choice: Partial<Record<keyof Settings, string[]>> = { quality: ['auto', 'low', 'medium', 'high'], frames: ['30', '60', 'all'], cross: ['on', 'off'], subtitles: ['on', 'off'], arc: ['on', 'off'], numbers: ['on', 'off'], aim: ['hold', 'toggle'], crouch: ['hold', 'toggle'], lean: ['hold', 'toggle'], invert: ['off', 'on'] };
 
 /** Accepts anything and returns usable settings. A corrupt save falls back field by field. */
 export function parseSettings(text: string | null): Settings {
@@ -30,10 +30,11 @@ export function parseSettings(text: string | null): Settings {
   if (!text) return out;
   try {
     const raw = JSON.parse(text) as { v?: number; s?: Record<string, unknown> };
-    if (raw.v !== VERSION || typeof raw.s !== 'object' || !raw.s) return out;
+    if ((raw.v !== VERSION && raw.v !== 1) || typeof raw.s !== 'object' || !raw.s) return out;
     const o = out as unknown as Record<string, unknown>;
     for (const [k, [lo, hi]] of Object.entries(range)) { const v = raw.s[k]; if (typeof v === 'number' && Number.isFinite(v)) o[k] = Math.min(hi, Math.max(lo, v)); }
     for (const [k, list] of Object.entries(choice)) { const v = raw.s[k]; if (typeof v === 'string' && list.includes(v)) o[k] = v; }
+    if (raw.v === 1 && raw.s.quality === 'medium') out.quality = 'auto'; // it was the old default, not a choice
     const keys = raw.s.keys as Record<string, unknown> | undefined;
     if (keys && typeof keys === 'object') for (const a of Object.keys(defaultKeys) as Action[]) if (typeof keys[a] === 'string') out.keys[a] = keys[a] as string;
   } catch { /* unreadable: defaults */ }

@@ -70,3 +70,14 @@ select, .key { background: #1c2630; border: 1px solid #3a4753; padding: .2rem .7
 .debug pre { font: inherit; white-space: pre-wrap; color: #bcd4c4; margin-bottom: .5rem; } .debug summary { cursor: pointer; color: var(--lamp); padding: .15rem 0; } .debug label { display: flex; justify-content: space-between; gap: .5rem; } .debug input { width: 6rem; background: #1c2630; border: 1px solid #33404c; padding: 0 .3rem; font: inherit; } .debug button { background: #1c2630; border: 1px solid #3a4753; font: inherit; padding: .1rem .6rem; cursor: pointer; margin: .4rem .4rem .4rem 0; }
 @media (max-height: 860px) { .menu .col { width: min(36rem, 100%); padding-top: 4.5vh; padding-bottom: 1.2rem; } h1 { font-size: clamp(2.2rem, 4vw, 2.9rem); } .lead { margin: .5rem 0 1.2rem; max-width: 30rem; font-size: 1.05rem; } .ways { margin-bottom: .8rem; } .ways legend { margin-bottom: .2rem; } .ways label { padding: .35rem .8rem .4rem .6rem; } .ways b { font-size: 1.1rem; } .ways span { font-size: .96rem; line-height: 1.3; } .nav { gap: 0; } .nav button { font-size: 1.3rem; padding: .22rem 0; } .foot { padding-top: 1rem; } }
 @media (prefers-reduced-motion: reduce) { .hud > div, .black, .arcs path, .talk p, .news { transition-duration: .01s; } .hud > .map { animation: none; } }
+
+/* The aiming cross: four short strokes and a point, readable on snow and on dark walls */
+.cross { position: absolute; left: 50%; top: 50%; width: 0; height: 0; pointer-events: none; will-change: transform; }
+.cross i, .cross b { position: absolute; background: #f6f1e4; box-shadow: 0 0 0 1px rgba(6, 9, 11, .62); }
+.cross i { width: 13px; height: 3px; margin: -1.5px; }
+.cross i:nth-child(1) { left: var(--g); }
+.cross i:nth-child(2) { right: var(--g); }
+.cross i:nth-child(3), .cross i:nth-child(4) { width: 3px; height: 13px; }
+.cross i:nth-child(3) { top: var(--g); }
+.cross i:nth-child(4) { bottom: var(--g); }
+.cross b { width: 3px; height: 3px; margin: -1.5px; }

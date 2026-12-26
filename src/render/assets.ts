@@ -1,25 +1,25 @@
-import { CompressedCubeTexture, Group, HalfFloatType, LinearFilter, LinearMipmapLinearFilter, Loader, Mesh, type MeshStandardMaterial, NoColorSpace, Object3D, RepeatWrapping, RGBAFormat, SRGBColorSpace, Texture, TextureLoader } from 'three';
+import { CompressedCubeTexture, Group, HalfFloatType, LinearFilter, LinearMipmapLinearFilter, Mesh, Object3D, RGBAFormat, type Texture } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'meshoptimizer/decoder';
 import type { WeaponId } from '../sim/world';
+import { Pictures } from './pictures';
 import { readySimplifier } from './reach';
 
 const files = import.meta.glob(['../../assets/{guns,people,props,trees,materials,landscape}/*.{glb,webp,bin}'], { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
 const url = (path: string): string => { const u = files[`../../assets/${path}`]; if (!u) throw new Error(`Missing asset ${path}`); return u; };
 
-export const surfaces = ['snow', 'concrete', 'wood', 'metal', 'grating', 'gravel', 'earth', 'grass', 'rock', 'hessian', 'leather', 'wool', 'cloth', 'rust'] as const;
+export const surfaces = ['snow', 'concrete', 'wood', 'metal', 'grating', 'gravel', 'earth', 'grass', 'rock', 'hessian', 'leather', 'wool', 'cloth', 'rust', 'meadow', 'litter', 'stone', 'brick', 'tin'] as const;
 export type Scan = (typeof surfaces)[number];
 export interface Maps { c: Texture; n: Texture; r: Texture }
 export interface Assets {
-  scans: Record<Scan, Maps>;
+  /** Only what this place needs is loaded. In summer `snow` is the meadow, so nothing asks for a white one. */
+  scans: Record<Scan, Maps>; summer: boolean;
+  /** Broadleaf trees and the plants under them. Null in winter. */
+  green: { trees: Map<string, Group>; plants: Map<string, Mesh>; leaf: Texture; wood: Texture; plant: Texture; far: Texture; far_n: Texture } | null;
   guns: Record<WeaponId, Group>; far: Map<string, Mesh>; hand: Mesh[]; sleeve: Mesh; yusuf: Group; soldier: Group; nature: Map<string, Mesh>; /** Pieces of huts, truck and yard things by name. */ kit: Map<string, Object3D>; targets: Map<string, Object3D>; firs: Map<string, Group>;
   tree: Record<'young_leaf' | 'young_leaf_n' | 'young_wood' | 'young_wood_n' | 'tall_leaf' | 'tall_leaf_n' | 'tall_wood' | 'tall_wood_n' | 'far' | 'far_n', Texture>;
   sky: Texture; environment: Texture; mountain: { normal: Texture; mask: Texture; heights: Uint16Array };
-}
-
-function halve(t: Texture): void {
-  const i = t.source.data as (HTMLImageElement | ImageBitmap) & { close?: () => void }; if (!i || i.width <= 256) return;
-  const c = document.createElement('canvas'); c.width = i.width >> 1; c.height = i.height >> 1; const g = c.getContext('2d'); if (!g) return;
-  g.imageSmoothingQuality = 'high'; g.drawImage(i, 0, 0, c.width, c.height); t.source.data = c; t.source.needsUpdate = true; i.close?.();
+  pictures: Pictures;
 }
 
 /** Sky light already filtered for every roughness by tools/bake-env.mjs: six faces, each with its smaller sizes. */
@@ -34,23 +34,20 @@ function skyLight(v: Uint16Array): Texture {
 }
 
 /** Everything the eye needs, with a progress count. A file that fails is tried once more, then named in the error. */
-export async function loadAssets(progress: (f: number) => void, small = false): Promise<Assets> {
+export async function loadAssets(progress: (f: number) => void, small = false, summer = false, village = false): Promise<Assets> {
   let done = 0, total = 0;
   const track = <T>(label: string, make: () => Promise<T>): Promise<T> => {
     total++;
     return make().catch(() => make()).then((v) => { done++; progress(done / total); return v; }, () => { throw new Error(`Could not load ${label}`); });
   };
-  const load = <T>(l: Loader<T>, path: string): Promise<T> => track(path, () => l.loadAsync(url(path)));
-  const tl = new TextureLoader(), gl = new GLTFLoader();
-  const tex = async (path: string, colour: boolean, repeat = true, flip = true): Promise<Texture> => {
-    const t = await load(tl, path); t.colorSpace = colour ? SRGBColorSpace : NoColorSpace; t.flipY = flip; t.anisotropy = small ? 2 : 8; t.minFilter = LinearMipmapLinearFilter;
-    if (repeat) t.wrapS = t.wrapT = RepeatWrapping; t.needsUpdate = true; return t;
-  };
-  const nodes = async (path: string): Promise<Group> => (await load(gl, path)).scene;
+  const pictures = new Pictures(small ? 0.5 : 1, small ? 2 : 8), gl = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+  const tex = (path: string, colour: boolean, repeat = true, flip = true): Promise<Texture> => track(path, () => pictures.load(url(path), colour, repeat, flip));
+  const nodes = (path: string): Promise<Group> => track(path, async () => { const g = (await gl.loadAsync(url(path))).scene; await pictures.model(g, url(path), gl); return g; });
   const meshes = (g: Group): Map<string, Mesh> => { const m = new Map<string, Mesh>(); g.traverse((o) => { if (o instanceof Mesh) m.set(o.name, o); }); return m; };
   const treeNames = ['young_leaf', 'young_leaf_n', 'young_wood', 'young_wood_n', 'tall_leaf', 'tall_leaf_n', 'tall_wood', 'tall_wood_n', 'far', 'far_n'] as const;
+  const without = new Set<Scan>([...(summer ? ['snow'] as const : ['meadow', 'litter'] as const), ...(village ? [] : ['stone', 'brick', 'tin'] as const)]);
   const [scanList, gunList, far, hands, yusuf, soldier, nature, targets, kit, firs, treeList, sky, environment, normal, mask, heights] = await Promise.all([
-    Promise.all(surfaces.map(async (s) => { const [c, n, r] = await Promise.all([tex(`materials/${s}_c.webp`, true), tex(`materials/${s}_n.webp`, false), tex(`materials/${s}_r.webp`, false)]); return [s, { c, n, r }] as const; })),
+    Promise.all(surfaces.filter((s) => !without.has(s)).map(async (s) => { const [c, n, r] = await Promise.all([tex(`materials/${s}_c.webp`, true), tex(`materials/${s}_n.webp`, false), tex(`materials/${s}_r.webp`, false)]); return [s, { c, n, r }] as const; })),
     Promise.all((['shepherd', 'sable', 'volk', 'longinus'] as const).map(async (g) => [g, await nodes(`guns/${g}.glb`)] as const)),
     nodes('guns/far.glb'), nodes('people/hands.glb'), nodes('people/yusuf.glb'), nodes('people/soldier.glb'), nodes('props/nature.glb'), nodes('props/targets.glb'), nodes('props/outpost.glb'), nodes('trees/firs.glb'),
     // glTF puts the texture origin at the top, so tree textures are not flipped
@@ -59,15 +56,15 @@ export async function loadAssets(progress: (f: number) => void, small = false): 
     tex('landscape/mountain_normal.webp', false, false, false), tex('landscape/mountain_mask.webp', false, false, false),
     track('landscape/mountains.bin', async () => { const r = await fetch(url('landscape/mountains.bin')); if (!r.ok) throw new Error(String(r.status)); return new Uint16Array(await r.arrayBuffer()); }),
   ]);
+  const green = !summer ? null : await Promise.all([nodes('trees/leafy.glb'), nodes('trees/plants.glb'), tex('trees/leafy_leaf.webp', true, false, false), tex('trees/leafy_wood.webp', true, true, false), tex('trees/plants.webp', true, false, false), tex('trees/leafy_far.webp', true, false, false), tex('trees/leafy_far_n.webp', false, false, false)]);
+  if (village) for (const c of [...(await nodes('props/village.glb')).children]) kit.add(c);
+  if (summer) kit.traverse((o) => { if (o instanceof Mesh && (o.material as { name: string }).name === 'snow') o.userData.gone = true; }); // no snow lies on these roofs
+  for (const c of kit.children) for (const o of [...c.children]) if (o.userData.gone) c.remove(o);
   await readySimplifier();
-  if (small) { // weak graphics chips share the computer's memory: a quarter of the pixels
-    const seen = new Set<unknown>(), all: Texture[] = [normal, mask, ...treeList.map(([, x]) => x), ...scanList.flatMap(([, m]) => [m.c, m.n, m.r])];
-    for (const g of [nature, yusuf, soldier, ...gunList.map(([, x]) => x)]) g.traverse((o) => { if (o instanceof Mesh) { const m = o.material as MeshStandardMaterial; for (const x of [m.map, m.normalMap, m.roughnessMap]) if (x) all.push(x); } });
-    for (const x of all) if (!seen.has(x.source)) { seen.add(x.source); halve(x); }
-  }
   const byName = (g: Group): Map<string, Group> => new Map(g.children.map((c) => [c.name, c as Group]));
+  const scans = Object.fromEntries(scanList) as Assets['scans']; if (summer) scans.snow = scans.meadow;
   return {
-    scans: Object.fromEntries(scanList) as Assets['scans'], guns: Object.fromEntries(gunList) as Assets['guns'], hand: hands.getObjectByName('hand')!.children.filter((c): c is Mesh => c instanceof Mesh), sleeve: hands.getObjectByName('sleeve') as Mesh, yusuf, soldier, far: meshes(far), nature: meshes(nature), targets: byName(targets), kit: byName(kit), firs: byName(firs),
-    tree: Object.fromEntries(treeList) as Assets['tree'], sky, environment, mountain: { normal, mask, heights },
+    scans, summer, green: green && { trees: byName(green[0]), plants: meshes(green[1]), leaf: green[2], wood: green[3], plant: green[4], far: green[5], far_n: green[6] }, guns: Object.fromEntries(gunList) as Assets['guns'], hand: hands.getObjectByName('hand')!.children.filter((c): c is Mesh => c instanceof Mesh), sleeve: hands.getObjectByName('sleeve') as Mesh, yusuf, soldier, far: meshes(far), nature: meshes(nature), targets: byName(targets), kit: byName(kit), firs: byName(firs),
+    tree: Object.fromEntries(treeList) as Assets['tree'], sky, environment, mountain: { normal, mask, heights }, pictures,
   };
 }

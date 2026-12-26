@@ -3,7 +3,7 @@ Identical pictures are stored once, normal and roughness maps get smaller than c
 import glob, hashlib, io, json, struct, sys
 from PIL import Image
 def slim(path):
-    b = open(path, 'rb').read(); n = struct.unpack('<I', b[12:16])[0]; j = json.loads(b[20:20 + n]); base = 28 + n; gun = 'guns' in path; V = j['bufferViews']
+    b = open(path, 'rb').read(); n = struct.unpack('<I', b[12:16])[0]; j = json.loads(b[20:20 + n]); base = 28 + n; gun = 'props' not in path; V = j['bufferViews']
     role = {}
     for m in j.get('materials', []):
         p = m.get('pbrMetallicRoughness', {})
@@ -23,7 +23,7 @@ def slim(path):
         if i not in role: continue
         d = data(im['bufferView']); h = hashlib.md5(d).hexdigest()
         if h not in seen:
-            p = Image.open(io.BytesIO(d)); cap = {'c': 2048, 'n': 1024, 'r': 512}[role[i]] if gun else {'c': 1024, 'n': 512, 'r': 512}[role[i]]
+            p = Image.open(io.BytesIO(d)); cap = {'c': 1024, 'n': 1024, 'r': 256}[role[i]] if gun else {'c': 1024, 'n': 512, 'r': 512}[role[i]]
             if p.width > cap: p = p.resize((cap, cap * p.height // p.width), Image.LANCZOS); o = io.BytesIO(); p.save(o, 'WEBP', quality=88, method=5); d = o.getvalue(); im['mimeType'] = 'image/webp'
             im['bufferView'] = put(d); seen[h] = len(images); images.append(im)
         imap[i] = seen[h]
@@ -44,4 +44,4 @@ def slim(path):
     blob = b''.join(chunks); j['bufferViews'] = views; j['buffers'] = [{'byteLength': len(blob)}]; s = json.dumps(j, separators=(',', ':')).encode(); s += b' ' * (-len(s) % 4)
     out = struct.pack('<III', 0x46546C67, 2, 28 + len(s) + len(blob)) + struct.pack('<II', len(s), 0x4E4F534A) + s + struct.pack('<II', len(blob), 0x004E4942) + blob
     open(path, 'wb').write(out); print(f'{path}: {len(b) / 1e6:.1f} -> {len(out) / 1e6:.1f} MB, {len(images)} pictures')
-for f in sys.argv[1:] or glob.glob('assets/guns/*.glb') + ['assets/props/nature.glb']: slim(f)
+for f in sys.argv[1:] or glob.glob('assets/guns/*.glb') + glob.glob('assets/people/*.glb') + ['assets/props/nature.glb']: slim(f)

@@ -3,6 +3,7 @@ import { AudioEngine } from './audio/engine';
 import { Input } from './core/input';
 import { FixedLoop } from './core/loop';
 import { hasWebGL2, lockPointer, touchOnly, unlockPointer } from './core/safe';
+import { Governor, Limiter, startLevel } from './core/quality';
 import { loadSettings } from './core/settings';
 import { StateMachine } from './core/state';
 import { loadAssets } from './render/assets';
@@ -25,6 +26,9 @@ export class Game {
   readonly state = new StateMachine();
   readonly settings = loadSettings();
   readonly input = new Input(this.settings);
+  /** Fixed for this visit: shaders and pictures are built for it. */
+  readonly grade = startLevel(this.settings.quality);
+  readonly governor = new Governor(); private limiter = new Limiter();
   readonly loop = new FixedLoop();
   readonly audio = new AudioEngine();
   readonly ui: Ui;
@@ -54,13 +58,13 @@ export class Game {
     if (!hasWebGL2()) { this.ui.stop('This browser cannot draw the game', 'It needs WebGL 2. Update your browser, or turn on hardware acceleration in its settings.'); return; }
     this.ui.progress(0.05, 'Preparing the valley');
     await document.fonts?.load('600 40px "Saira Condensed"').catch(() => undefined);
-    const ground = this.place.nav, [assets, walk] = await Promise.all([loadAssets((f) => this.ui.progress(0.05 + 0.3 * f, 'Loading the valley'), this.settings.quality === 'low'), ground ? bytes(ground) : null, ground ? initNav() : null, initPhysics()]);
+    const ground = this.place.nav, [assets, walk] = await Promise.all([loadAssets((f) => this.ui.progress(0.05 + 0.3 * f, 'Loading the valley'), this.grade === 'low', (this.place.raw as { season?: string }).season === 'summer', !!(this.place.raw as { village?: boolean }).village), ground ? bytes(ground) : null, ground ? initNav() : null, initPhysics()]);
     this.ui.progress(0.36, 'Building the place'); await pause(0);
     this.level = buildLevel(this.place.raw, Number(asked.get('seed')) || (import.meta.env.DEV ? 1 : Date.now() % 1e6), walk ? (solid, file): Nav => {
       if (import.meta.env.DEV && stampOf(walk) !== fingerprint(solid, file)) { console.warn(`${file.name}: the walkable ground is out of date. Run npm run nav`); return bakeNav(solid, file); }
       return loadNav(walk, file.nav!);
     } : undefined);
-    this.view = new View(this.canvas, this.level, this.settings, assets); this.view.menuCam = true;
+    this.view = new View(this.canvas, this.level, this.settings, assets, this.grade); this.view.menuCam = true;
     this.wire(); this.ui.progress(0.45, 'Warming up'); await pause(0);
     await this.view.warm();
     this.audio.attach(this.level); this.ui.hud.alerts.attach(this.level.sim); this.ui.hud.map.attach(this.level);
@@ -79,7 +83,7 @@ export class Game {
     document.addEventListener('pointerlockchange', () => { if (this.needsLock && document.pointerLockElement !== this.canvas) this.pauseNow(); });
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.pauseNow(); });
     this.canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.lost = true; this.pauseNow(); this.ui.pauseReason('The graphics driver stopped', 'Waiting for it to come back. Nothing is lost.', false); });
-    this.canvas.addEventListener('webglcontextrestored', () => { this.lost = false; this.view.restore(); this.ui.pauseReason('Paused', 'The graphics are back.'); });
+    this.canvas.addEventListener('webglcontextrestored', () => void this.view.restore().then(() => { this.lost = false; this.ui.pauseReason('Paused', 'The graphics are back.'); }));
 
     bus.on('shot', (e) => {
       view.gunPoint('muzzle', this.p); const big = e.weapon === 'longinus' ? 1.5 : e.weapon === 'shepherd' ? 1.2 : e.weapon === 'volk' ? 0.8 : 0.4;
@@ -117,7 +121,7 @@ export class Game {
     this.view.ending(); this.ui.fade(false); this.ui.finished({ time: m.time, seen: m.seen, alarm: m.alarmed, killed: sim.guards.list.filter((g) => g.state === 'Dead').length });
   }
 
-  private applySettings(): void { this.view?.applySettings(); this.audio.setVolume(this.settings.volume); this.input.release(); }
+  private applySettings(): void { this.governor.restart(); this.view?.applySettings(); this.audio.setVolume(this.settings.volume); this.input.release(); }
 
   private async enter(): Promise<void> {
     if (!this.state.go('LOADING')) return;
@@ -148,9 +152,11 @@ export class Game {
   }
 
   private frame = (now: number): void => {
-    requestAnimationFrame(this.frame);
-    const dt = clamp((now - this.last) / 1000, 0, 0.1); this.last = now;
-    if (!this.manual) this.advance(dt);
+    requestAnimationFrame(this.frame); if (!this.manual && !this.limiter.ready(now, this.settings.frames === 'all' ? 0 : Number(this.settings.frames))) return;
+    const since = (now - this.last) / 1000, dt = clamp(since, 0, 0.1); this.last = now;
+    if (this.manual) return; this.advance(dt);
+    // The picture shrinks before the game stutters. Weak chips aim for a steady 40, which is above the 30 they are promised
+    if (this.state.current === 'PLAYING') { this.governor.target(Math.min(this.grade === 'low' ? 40 : 60, this.settings.frames === '30' ? 30 : 60)); if (this.governor.frame(since)) this.view.setScale(this.governor.scale); } else this.governor.forget();
   };
 
   /** `draw` false moves everything but skips the picture, for tools that jump ahead. */

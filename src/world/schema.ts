@@ -45,7 +45,12 @@ export interface LevelFile {
   lamps: { p: P3; range: number; fire?: boolean; circuit?: 'main' | 'comms' }[];
   /** Where the camera drifts behind the menu. */
   menu?: { p: P3; look: P3 };
-  pines: { x: [number, number]; z: [number, number]; n: number }[];
+  /** Woods. `leafy` is the share of broadleaf trees, `thick` closes the clearings. */
+  pines: { x: [number, number]; z: [number, number]; n: number; leafy?: number; thick?: boolean }[];
+  /** Winter unless the file says summer: then the ground is grass and nothing is white. */
+  season?: 'winter' | 'summer';
+  /** The village pieces are used here, so their file is loaded. */
+  village?: boolean;
   /** Wheel marks in the snow, as lines of [x, z] points down the middle. */
   ruts?: [number, number][][];
   /** Loose stones laid by hand, for the eye only: kind, x, y, z, turn, size. */
@@ -131,6 +136,7 @@ export function validateLevel(raw: unknown): string[] {
   each('flags', (o, w) => { if (!p3(o)) bad(w, 'needs [x, y, z]'); });
   each('lamps', (o, w) => { if (!p3(o.p)) bad(w, 'p'); });
   each('pines', (o, w) => { if (!num(o.n)) bad(w, 'n'); });
+  if (l.season !== undefined && l.season !== 'winter' && l.season !== 'summer') bad('season', 'is winter or summer');
   if (l.stones !== undefined && (!Array.isArray(l.stones) || !l.stones.every((r) => Array.isArray(r) && r.length === 6 && r.every(num) && r[0] >= 0 && r[0] <= 6))) bad('stones', 'needs lists of six numbers');
   if (l.ruts !== undefined && (!Array.isArray(l.ruts) || !l.ruts.every((r) => Array.isArray(r) && r.length > 1 && r.every((q) => Array.isArray(q) && q.length === 2 && q.every(num))))) bad('ruts', 'needs lines of at least two [x, z] points');
   each('zones', (o, w) => { if (!acoustics.includes(o.a as string)) bad(w, `unknown acoustic "${String(o.a)}"`); if (!p3(o.min) || !p3(o.max)) bad(w, 'min and max'); });

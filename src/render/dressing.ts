@@ -9,11 +9,13 @@ import { dress, scanned } from './shading';
 /** Which scan covers each material name in the kit, and how many metres one tile spans. The kit's texture space is metres. */
 const cover: Partial<Record<string, { scan: Scan; m: number; metal?: number; /** Lighter than the scan. */ light?: number }>> = {
   wood: { scan: 'wood', m: 1.7 }, metal: { scan: 'metal', m: 2.2, metal: 0.25 }, paint: { scan: 'metal', m: 2.2, metal: 0.1, light: 2.3 }, concrete: { scan: 'concrete', m: 2.8 }, rust: { scan: 'rust', m: 1.6, metal: 0.2 }, snow: { scan: 'snow', m: 2.6 },
-  hessian: { scan: 'hessian', m: 0.5 }, cloth: { scan: 'cloth', m: 0.7 }, wool: { scan: 'wool', m: 0.5 }, leather: { scan: 'leather', m: 0.6 },
+  hessian: { scan: 'hessian', m: 0.5 }, cloth: { scan: 'cloth', m: 0.7 }, wool: { scan: 'wool', m: 0.5 }, leather: { scan: 'leather', m: 0.6 }, stone: { scan: 'stone', m: 3.2 }, brick: { scan: 'brick', m: 2.6 }, tin: { scan: 'tin', m: 2.2, metal: 0.35, light: 1.15 },
 };
 export function material(name: string, a: Assets): Material {
   const c = cover[name]; if (c) { const m = scanned(a.scans[c.scan], c.m, { metal: c.metal, colours: true }); if (c.light) m.color.setScalar(c.light); if (name === 'snow') m.shadowSide = DoubleSide; /* the top of the snow shades the thin roof under it */ return m; }
   if (name === 'glass') return dress(new MeshStandardMaterial({ color: 0x9fb4b8, transparent: true, opacity: 0.32, roughness: 0.05, metalness: 0.1, side: DoubleSide }), { key: 'pane' });
+  if (name === 'window') return dress(new MeshStandardMaterial({ vertexColors: true, color: 0x8b989c, roughness: 0.09, metalness: 0.25 }), { key: 'window' });
+  if (name === 'straw') return dress(new MeshStandardMaterial({ vertexColors: true, roughness: 1, side: DoubleSide }), { key: 'straw', colour: `{ vec3 n = normalize(vNw); float round_ = atan(n.x, n.z) * 1.35; vec4 a = texture2D(tNoise, vec2(round_ * 2.6, vW.y * .16)), b = texture2D(tNoise, vec2(round_ * 7.3 + vW.y * .25, vW.y * .45)); diffuseColor.rgb *= diffuseColor.rgb * (.35 + 1.1 * a.a * b.a + .45 * b.g); }` });
   if (name === 'ember') return dress(new MeshStandardMaterial({ color: 0, emissive: new Color(1, 0.3, 0.06), emissiveIntensity: 3 }), { key: 'ember' });
   return dress(new MeshStandardMaterial({ vertexColors: true, roughness: name === 'steel' ? 0.42 : 0.78, metalness: name === 'steel' ? 0.75 : 0.1 }), { key: 'plain' });
 }
@@ -41,7 +43,7 @@ export function furnish(scene: Scene, models: readonly ModelSpec[], a: Assets, c
   for (const m of models) {
     const piece = a.kit.get(m.m); if (!piece) throw new Error(`The kit has no piece called "${m.m}"`);
     const at = new Matrix4().compose(p.set(...m.p), q.setFromEuler(e.set(0, (m.r ?? 0) * DEG, 0)), m.s ? s.set(...m.s) : s.set(1, 1, 1));
-    const wire = m.m === 'wire', small = wire || (indoors({ x: m.p[0], y: m.p[1] + 1, z: m.p[2] }) && !/room|barracks/.test(m.m)), where = `${Math.floor(m.p[0] / size + 0.5)},${Math.floor(m.p[2] / size + 0.5)},${wire ? 'wire small' : small ? 'small' : ''}`;
+    const wire = m.m === 'wire', small = wire || (indoors({ x: m.p[0], y: m.p[1] + 1, z: m.p[2] }) && !/room|barracks|house/.test(m.m)), where = `${Math.floor(m.p[0] / size + 0.5)},${Math.floor(m.p[2] / size + 0.5)},${wire ? 'wire small' : small ? 'small' : ''}`;
     piece.traverse((o: Object3D) => { if (!(o instanceof Mesh)) return; const k = `${(o.material as Material).name}|${where}`; (parts.get(k) ?? parts.set(k, []).get(k)!).push(plain(o.geometry as BufferGeometry, at)); });
   }
   const made = new Map<string, Material>();

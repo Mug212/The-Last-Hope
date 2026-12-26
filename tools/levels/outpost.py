@@ -109,14 +109,45 @@ for x0,z0,x1,z1,r in FENCES:
     for i in range(n): put('wire',x0+(x1-x0)*(i+.5)/n,z0+(z1-z0)*(i+.5)/n,r=r,s=[round(q/3,3),1,1])
 for o in S:
     if o['m']!='fence': o['seen']=False
-L={'name':'outpost','title':'The outpost','lead':'Five soldiers, one radio net, and a fire they would rather not leave.','order':1,'spawn':[-44,.6,60],'spawnYaw':-42,'wind':[1.8,0,1.1],
+# The village, outside the wire: terraces on the sunny side of the road, and a meadow with a herder's hut across it
+SHAPE=[{'r':[22,60,70,110],'y':2.6,'fade':[14,14,20,18]},{'r':[40,76,68,110],'y':4.4,'fade':[10,12,16,14]},{'r':[12,56,38,72],'y':1.0,'fade':[7,6,2.2,2.2]},{'r':[13,78,36,92],'y':2.6,'fade':[8,3,2.2,2.4]},{'r':[42,56,64,72],'y':3.6,'fade':[3,7,7,2.4]},{'r':[41,78,66,93],'y':5.4,'fade':[3,3,8,3]},{'r':[14,99,60,112],'y':5.0,'fade':[9,4,8,8]},{'r':[-31,82,-12,104],'y':.8,'fade':10},{'p':[[0,0,72],[-1,.1,100],[-2,.4,124]],'w':3.4,'fade':5}]
+def village():
+    import math
+    def at(x,z):
+        for q in reversed(SHAPE):
+            if 'r' in q and q['r'][0]<=x<=q['r'][2] and q['r'][1]<=z<=q['r'][3]: return q['y']
+        return 0
+    def solid(x,z,y,r,parts):
+        a=math.radians(r); c,k=math.cos(a),math.sin(a)
+        for u,v,y0,w,h,d,m in parts: box(x+u*c+v*k,y+y0,z-u*k+v*c,w,h,d,m,r=r); S[-1]['seen']=False
+    def stand(kind,x,z,r=0,parts=()): y=at(x,z); put(kind,x,z,y,r); solid(x,z,y,r,parts)
+    LOG=[(0,0,-1.6,8.6,9.2,7.2,'wood'),(0,4.25,-.5,8.4,1.4,1.3,'concrete'),(0,5.05,-.5,1.7,1.17,.3,'concrete'),(0,5.35,-.5,1.7,.95,.3,'concrete'),(0,5.65,-.5,1.7,.72,.3,'concrete')]
+    STONE=[(0,0,-1.6,7.8,7.8,6.4,'concrete')]; BRICK=[(0,0,-1.6,8.2,10.6,6.8,'concrete')]
+    HUT=[(0,0,-.6,5.2,3.1,3.8,'wood')]; BARN=[(0,0,-.6,7,4.6,4.6,'wood')]
+    stand('house_brick',24,63,-62,BRICK); stand('house_stone',35,66,-118,STONE); stand('house_log',26,84,-82,LOG); stand('hut',16.5,82,-70,HUT)
+    stand('house_stone',49,62,-140,STONE); stand('house_log',59,66,-104,LOG); stand('house_log',48,87,-74,LOG); stand('house_brick',61,86,-96,BRICK)
+    stand('house_stone',22,105,-100,STONE); stand('barn',35,105,-24,BARN); stand('house_stone',49,106,-120,STONE); stand('barn',-24,96,68,BARN); stand('hut',-17,86,50,HUT); stand('hut',-27,86,20,HUT)
+    for x,z,r in ((17.5,68,20),(32.6,59.2,10),(33.4,89,0),(-20.6,82.6,40),(54,79.6,0)): stand('woodpile',x,z,r,[(0,0,0,2.4,1.2,.5,'wood')])
+    for x,z in ((-14,97),(-17.6,100.6),(-29,101),(30,109),(40.5,109.5)): y=at(x,z); put('hay',x,z,y,(x*37)%360); cyl(x,y-.1,z,2.2,2.3,'canvas'); S[-1]['seen']=False
+    for x,z,r in ((29,70.6,8),(42.4,80,75),(-22,89.6,-20)): stand('washing',x,z,r)
+    stand('cart',15.4,60,35,[(0,0,.3,1.5,.9,2.4,'wood')]); stand('well',36.6,59,0,[(0,0,0,1.5,.95,1.5,'concrete')])
+    # Dry-stone walls hold up the terraces; rails keep the goats off the road
+    def run(kind,x0,z0,x1,z1,h,y=None):
+        L=math.hypot(x1-x0,z1-z0); n=max(1,round(L/3)); r=-math.degrees(math.atan2(z1-z0,x1-x0))
+        for i in range(n):
+            t=(i+.5)/n; x,z=x0+(x1-x0)*t,z0+(z1-z0)*t; Y=at(x,z) if y is None else y; put(kind,x,z,Y,round(r,1),[round(L/n/3,3),1,1])
+        solid((x0+x1)/2,(z0+z1)/2,at((x0+x1)/2,(z0+z1)/2) if y is None else y,round(r,1),[(0,0,-.6,L,h+.6,.45 if kind=='drystone' else .12,'concrete' if kind=='drystone' else 'wood')])
+    run('drystone',14,78.6,30,78.6,.8,2.6); run('drystone',42.6,57,42.6,70,.8,3.6); run('drystone',43,78.6,61,78.6,.8,5.4); run('drystone',16,99.6,27,99.6,.8,5.0); run('drystone',37,99.6,58,99.6,.8,5.0)
+    run('rail',12.4,57,12.4,70,1.05,1.0); run('rail',-12.4,83,-12.4,103,1.05,.8); run('rail',-30.6,82.4,-13,82.4,1.05,.8); run('rail',-30.6,103.6,-13,103.6,1.05,.8)
+village()
+L={'name':'outpost','season':'summer','village':True,'title':'The outpost','lead':'Five soldiers, one radio net, and a fire they would rather not leave.','order':1,'spawn':[-44,.6,60],'spawnYaw':-42,'wind':[1.8,0,1.1],
  'menu':{'p':[15,5.2,40],'look':[-4,1.2,0]},'day':{'sky':.42,'sun':.45},'nav':[-80,-66,80,92],
- 'terrain':{'seed':19,'area':[-430,-430,430,430],'fine':[-64,-60,64,92],'roll':5.5,'flats':[{'r':[-36,-26,36,26],'fade':20},{'r':[-6,20,6,74],'fade':18}],'mounds':[{'p':[-24,38],'d':[26,14],'h':2.4},{'p':[26,42],'d':[22,16],'h':2.0},{'p':[44,-6],'d':[14,40],'h':2.6}],'rim':[-150,-150,150,150]},
+ 'terrain':{'seed':19,'area':[-430,-430,430,430],'fine':[-64,-60,84,122],'roll':5.5,'flats':[{'r':[-36,-26,36,26],'fade':20},{'r':[-6,20,6,74],'fade':18}],'mounds':[{'p':[-24,38],'d':[26,14],'h':2.4},{'p':[26,42],'d':[22,16],'h':2.0},{'p':[44,-6],'d':[14,40],'h':2.6}],'rim':[-150,-150,150,150],'shape':SHAPE},
  'solids':S,'models':M,'stairs':[],'ladders':[{'id':'tower-ladder','p':[TX+1.62,0,TZ+.55],'r':90,'h':TH}],'ziplines':[],'rappels':[],'uses':[],'targets':[],
- 'ruts':[[[0,74],[.3,42],[0,25],[-2.2,17],[-8.5,13.6],[-16.5,14],[-22,15.6],[-24,11.5],[-24,9]]],
+ 'ruts':[[[-2,122],[-1,100],[0,74],[.3,42],[0,25],[-2.2,17],[-8.5,13.6],[-16.5,14],[-22,15.6],[-24,11.5],[-24,9]]],
  'signs':[{'t':'STOP','p':[-3.4,1.7,22.22],'r':0,'w':.8},{'t':'STORE','p':[-8.94,2.3,-10.5],'r':90,'w':1.0}],'flags':[],
  'lamps':[{'p':[-5,3.95,21.7],'range':11},{'p':[9.8,3.95,-4.5],'range':11},{'p':[-8.4,3.95,-5.9],'range':11},{'p':[-14.5,2.5,-12.6],'range':8},{'p':[14.5,2.5,-12],'range':8},{'p':[2.2,1.0,4.6],'range':9,'fire':True}],
- 'pines':[{'x':[-120,-37],'z':[-110,120],'n':520},{'x':[37,120],'z':[-110,120],'n':520},{'x':[-37,37],'z':[-120,-27],'n':260},{'x':[-37,-9],'z':[30,120],'n':150},{'x':[9,37],'z':[30,120],'n':150},{'x':[-400,400],'z':[-400,400],'n':2600}],
+ 'pines':[{'x':[-120,-37],'z':[-110,140],'n':1500,'leafy':.22,'thick':True},{'x':[37,120],'z':[-110,44],'n':950,'leafy':.22,'thick':True},{'x':[-37,37],'z':[-120,-27],'n':620,'leafy':.2,'thick':True},{'x':[-37,-9],'z':[30,72],'n':110,'leafy':.45},{'x':[9,37],'z':[27,48],'n':60,'leafy':.5},{'x':[6,84],'z':[44,122],'n':70,'leafy':.95},{'x':[82,140],'z':[44,140],'n':420,'leafy':.35,'thick':True},{'x':[-37,82],'z':[118,150],'n':330,'leafy':.4,'thick':True},{'x':[-250,-150],'z':[-250,250],'n':1100,'leafy':.12,'thick':True},{'x':[150,250],'z':[-250,250],'n':1100,'leafy':.12,'thick':True},{'x':[-150,150],'z':[-250,-150],'n':700,'leafy':.12,'thick':True},{'x':[-150,150],'z':[150,250],'n':700,'leafy':.12,'thick':True},{'x':[-400,400],'z':[-400,400],'n':3600,'leafy':.08,'thick':True}],
  'zones':[{'a':'room','min':[-20,-1,-17],'max':[-9,3,-9.5]},{'a':'room','min':[11,-1,-15],'max':[18,3,-9]},{'a':'forest','min':[-150,-20,28],'max':[150,40,150]},{'a':'forest','min':[-150,-20,-150],'max':[-36,40,28]},{'a':'forest','min':[36,-20,-150],'max':[150,40,28]}],
  'covers':covers,'kit':{'shepherd':10,'sable':2},'guards':guards,'alarms':[[10.86,1.35,-9.3]],
  'hides':[{'id':'logs','p':[-29.9,.02,-6.4],'label':'Hide him behind the logs'},{'id':'pile','p':[26.4,.02,18.4],'label':'Hide him behind the logs'},{'id':'truck','p':[-26.4,.02,10.4],'label':'Hide him behind the truck'},{'id':'hut','p':[19.4,.02,-13.2],'label':'Hide him behind the hut'}],

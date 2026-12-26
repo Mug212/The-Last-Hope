@@ -29,7 +29,7 @@ export class Truck {
       for (let k = 0; k < n; k++) this.line.push(v3(mix(a.x, b.x, c.x, d.x, k / n), b.y, mix(a.z, b.z, c.z, d.z, k / n)));
     }
     this.line.push({ ...get(w.length - 1) }); this.marks.push(this.line.length - 1);
-    let last = this.line[0]!.y; for (const p of this.line) { if (world.cast(p.x, p.y + 6, p.z, 0, -1, 0, 20, this.hit) && this.hit.surface === 'snow') last = p.y + 6 - this.hit.dist; p.y = last; } // over the gate's arm, not onto it
+    let last = this.line[0]!.y; for (const p of this.line) { if (world.cast(p.x, p.y + 6, p.z, 0, -1, 0, 20, this.hit) && (this.hit.surface === 'snow' || this.hit.surface === 'grass')) last = p.y + 6 - this.hit.dist; p.y = last; } // over the gate's arm, not onto it
     this.length = this.line.length - 1;
     for (const [at, half, surface] of [[v3(0, 1.5, 1.1), v3(1.12, 0.96, 2.12), 'canvas'], [v3(0, 1.3, -2.25), v3(1.03, 0.82, 1.2), 'metal']] as const) { const m: Mover = { center: v3(), half, yaw: 0, surface, on: false }, c = phys.addMover(half); world.movers.push(m); this.boxes.push({ m, c, at }); }
     this.reset();
