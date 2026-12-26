@@ -73,6 +73,7 @@ python tools/pack_materials.py                                            surfac
 python tools/mountains.py                                                 the mountains
 blender -b --factory-startup --python tools/blender/trees.py              trees, then: python tools/pack_trees.py
 blender -b --factory-startup --python tools/blender/props.py              rocks, stumps, grass, targets
+blender -b --factory-startup --python tools/blender/outpost.py            huts, tower, truck and yard things (half a minute)
 blender -b --factory-startup --python tools/blender/hands.py              Yusuf's hands and sleeves
 blender -b --factory-startup --python tools/blender/guns.py -- volk       one weapon (4 to 6 minutes; add `draft` for a quick look)
 blender -b --factory-startup --python tools/blender/people.py -- soldier   soldier (1 to 2 minutes) or yusuf (about 20)

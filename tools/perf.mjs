@@ -5,7 +5,7 @@ import { createServer } from 'vite';
 const server = await createServer({ server: { port: 5197, strictPort: false }, logLevel: 'error' }); await server.listen(); let browser;
 const end = async (code) => { await Promise.race([browser?.close(), new Promise((r) => setTimeout(r, 4000))]); process.exit(code); };
 setTimeout(() => { console.log('Out of time'); void end(1); }, 240000).unref(); for (const k of ['unhandledRejection', 'uncaughtException']) process.on(k, (e) => { console.log(String(e).slice(0, 600)); void end(1); });
-const views = { gate: [[1.5, 1.65, 34], [0, 1.3, 0], 60], yard: [[-12, 1.65, 9], [6, 1.1, 0], 65], bunkhouse: [[-11.3, 1.62, -12.4], [-13.4, 0.8, -15.6], 60], tower: [[23.0, 6.25, 6.6], [0, 1, 0], 70], range_room: [[55, 1.7, -5.5], [60, 1.4, -7.5], 60], range_courtyard: [[50, 1.7, 29], [50, 1.6, 40], 60] };
+const views = { gate: [[1.5, 1.65, 34], [0, 1.3, 0], 60], yard: [[-12, 1.65, 9], [6, 1.1, 0], 65], bunkhouse: [[-11.3, 1.62, -12.4], [-13.4, 0.8, -15.6], 60], hut_corner: [[9, 1.7, -5.6], [13.5, 1.5, -10], 58], tower: [[23.0, 6.25, 6.6], [0, 1, 0], 70], range_room: [[55, 1.7, -5.5], [60, 1.4, -7.5], 60], range_courtyard: [[50, 1.7, 29], [50, 1.6, 40], 60] };
 /** Runs in the page: draws n frames one by one and waits for the graphics chip each time. */
 const tools = () => {
   const c = window.__COLD__, gl = document.querySelector('canvas').getContext('webgl2'), px = new Uint8Array(4), drain = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);

@@ -5,12 +5,13 @@ import {
 } from 'three';
 import type { BuiltLevel } from '../world/level';
 import type { Assets } from './assets';
+import { wearMap } from './wear';
 import { common, dress, shared, SKY_GAIN, SUN } from './shading';
 
 type Quality = 'low' | 'medium' | 'high';
 /** Trees drawn as full models around the camera, how far small things are drawn, and the valley shadow's width. */
 const LEVELS: Record<Quality, { trees: number; reach: number; clutter: number; far: number }> = {
-  low: { trees: 26, reach: 34, clutter: 0.45, far: 2048 }, medium: { trees: 130, reach: 60, clutter: 0.8, far: 4096 }, high: { trees: 250, reach: 85, clutter: 1, far: 4096 },
+  low: { trees: 26, reach: 34, clutter: 0.45, far: 2048 }, medium: { trees: 60, reach: 60, clutter: 0.7, far: 4096 }, high: { trees: 250, reach: 85, clutter: 1, far: 4096 },
 };
 const UP = new Vector3(0, 1, 0);
 
@@ -89,9 +90,9 @@ export class Landscape {
 
   private buildGround(): void {
     const g = this.level.ground; if (!g) return;
-    const S = this.a.scans, m = dress(new MeshStandardMaterial({ roughness: 1 }), {
-      key: 'ground', uniforms: { sC: { value: S.snow.c }, sN: { value: S.snow.n }, rC: { value: S.rock.c }, rN: { value: S.rock.n }, eC: { value: S.earth.c }, eN: { value: S.earth.n }, gC: { value: S.grass.c } },
-      head: `uniform sampler2D sC, sN, rC, rN, eC, eN, gC; vec3 gn; float gr;
+    const S = this.a.scans, wear = wearMap(this.level), m = dress(new MeshStandardMaterial({ roughness: 1 }), {
+      key: 'ground', uniforms: { tWear: { value: wear.map }, wearBox: { value: wear.box }, sC: { value: S.snow.c }, sN: { value: S.snow.n }, rC: { value: S.rock.c }, rN: { value: S.rock.n }, eC: { value: S.earth.c }, eN: { value: S.earth.n }, gC: { value: S.grass.c } },
+      head: `uniform sampler2D sC, sN, rC, rN, eC, eN, gC, tWear; uniform vec4 wearBox; vec3 gn; float gr;
         vec3 mapN(vec4 t){ return t.xyz * 2. - 1.; }`,
       colour: `{ vec3 n = normalize(vNw); vec2 p = vW.xz; vec4 a = texture2D(tNoise, p / 118.), b = texture2D(tNoise, p / 23.), c = texture2D(tNoise, p / 5.3);
         float d = distance(vW, cameraPosition), nearby = 1. - smoothstep(14., 70., d);
@@ -103,9 +104,16 @@ export class Landscape {
           vec2 drift = vec2(texture2D(tNoise, (p + vec2(.35, 0.)) / 23.).g - b.g, texture2D(tNoise, (p + vec2(0., .35)) / 23.).g - b.g) * 1.6; bend -= drift;
         #endif
         snow = mix(vec3(.88, .90, .93), mix(vec3(dot(snow, vec3(.33))), snow, .4) * 1.18, .55) * (.93 + .1 * b.g);
+        // Trodden paths, wheel ruts and soot
+        vec3 wear = texture2D(tWear, (p - wearBox.xy) * wearBox.zw).rgb; float tread = smoothstep(.08, .62, wear.r + (c.a - .5) * .3), rut = smoothstep(.25, .8, wear.g + (c.a - .5) * .2);
+        #ifndef LEAN
+          vec4 lumps = texture2D(tNoise, p / 1.3); bend += (lumps.ba - .5) * (tread * 1.5 + rut * .8);
+        #endif
+        snow *= mix(vec3(1.), vec3(.60, .615, .66), tread) * mix(vec3(1.), vec3(.62, .63, .67), rut);
         // Steep ground shows rock, wind-swept ground shows grass and earth. Neither is looked up where only snow shows
         float steep = 1. - n.y, rock = smoothstep(.19, .27, steep + (b.b - .5) * .16 + (c.b - .5) * .07);
         float bare = smoothstep(.76, .84, a.g * .45 + b.b * .42 + c.g * .26 + steep * .9) * (1. - rock);
+        bare = max(bare, max(smoothstep(.55, .8, max(tread * .8, rut) * .42 + b.b * .3 + c.g * .3), smoothstep(.12, .42, wear.b + (c.a - .5) * .3)));
         vec2 dx = dFdx(p), dy = dFdy(p), f = abs(n.x) > abs(n.z) ? vW.zy : vW.xy, fx = dFdx(f), fy = dFdy(f); vec3 rk = vec3(0.), rkN = vec3(0.), er = vec3(0.), erN = vec3(0.);
         if (rock > .003) {
           rk = textureGrad(rC, f / 5.2, fx / 5.2, fy / 5.2).rgb; rkN = mapN(textureGrad(rN, f / 5.2, fx / 5.2, fy / 5.2));
@@ -122,7 +130,7 @@ export class Landscape {
             erN = mapN(textureGrad(eN, p / 2.4, dx / 2.4, dy / 2.4));
           #endif
         }
-        diffuseColor.rgb = mix(mix(snow, er, bare), rk, rock); gr = mix(mix(.72, .95, bare), .88, rock);
+        diffuseColor.rgb = mix(mix(snow, er, bare), rk, rock); diffuseColor.rgb *= mix(1., .16, smoothstep(.35, .95, wear.b)); gr = mix(mix(.72, .95, bare), .88, rock);
         vec3 w = n + vec3(bend.x, 0., bend.y) * (1. - rock) * (1. - bare); w += vec3(erN.x, 0., erN.y) * bare * .9; w += (abs(n.x) > abs(n.z) ? vec3(0., rkN.y, rkN.x) : vec3(rkN.x, rkN.y, 0.)) * rock * .9; gn = normalize(w); }`,
       rough: 'roughnessFactor = gr;', normal: 'normal = normalize((viewMatrix * vec4(gn, 0.)).xyz);',
     });

@@ -42,7 +42,7 @@ box(16.4,.05,-13.9,2.2,.74,.8,'wood',note='desk'); box(11.75,.05,-14.3,.9,1.8,.6
 # Truck shed, west: roof on posts, open to the yard
 for x in (-27.6,-20.4):
     for z in (3,8,13): box(x,0,z,.2,3.1,.2,'wood')
-box(-24,3.05,8,8.4,.14,11.2,'metal',rz=-4,note='shed roof'); wall('z',-27.7,2.8,13.2,2.2,'metal'); covers.append({'min':[-28,-1,2.4],'max':[-20,3.1,13.6],'sky':.5})
+box(-24,3.05,8,8.4,.14,11.2,'metal',rz=-4,note='shed roof'); wall('z',-27.7,2.8,13.2,2.2,'metal'); covers.append({'min':[-28.3,-1,2.3],'max':[-19.7,3.6,13.7],'sky':.5})
 def truck(x,z):
     box(x,.55,z+1.1,2.2,.16,4.2,'metal',note='truck bed'); box(x-1.05,.71,z+1.1,.08,.6,4.2,'wood'); box(x+1.05,.71,z+1.1,.08,.6,4.2,'wood'); box(x,.71,z+3.16,2.2,.6,.08,'wood'); box(x,1.31,z+1.1,2.14,1.15,4.1,'canvas',note='tarpaulin')
     box(x,.55,z-2.0,2.05,.75,1.6,'metal',note='cab'); box(x,1.3,z-1.75,1.95,.85,1.1,'metal'); box(x,.55,z-3.1,1.7,.7,.7,'metal',note='bonnet')
@@ -62,7 +62,8 @@ def fence(x0,z0,x1,z1):
     import math
     L=math.hypot(x1-x0,z1-z0); r=0 if z0==z1 else 90; box((x0+x1)/2,0,(z0+z1)/2,L,2.3,.04,'fence',r=r); n=max(1,round(L/3))
     for i in range(n+1): box(x0+(x1-x0)*i/n,0,z0+(z1-z0)*i/n,.09,2.4,.09,'metal')
-fence(-32,22,-3.2,22); fence(3.2,22,32,22); fence(32,22,32,-14.5); fence(28,-22,-32,-22); fence(-32,-22,-32,14); fence(-32,18.4,-32,22)
+FENCES=((-32,22,-3.2,22,0),(3.2,22,32,22,0),(32,22,32,-14.5,90),(28,-22,-32,-22,180),(-32,-22,-32,14,270),(-32,18.4,-32,22,270)) # the last number is the way the top leans
+for f in FENCES: fence(*f[:4])
 box(-3.4,0,22,.4,2.6,.4,'concrete'); box(3.4,0,22,.4,2.6,.4,'concrete')
 box(-1.4,.92,22.6,4.2,.14,.12,'wood',note='barrier arm'); box(-3.4,0,22.7,.35,1.05,.35,'metal')
 # Cover in the yard
@@ -89,15 +90,34 @@ chatter=[["How long since you slept in a bed?","A real one? Before the snow.","T
  ["My boy wrote. He can count to a hundred now.","Write back.","And say what? That I guard a road nobody uses?"],
  ["You hear that wind? Sounds like someone singing.","Do not start.","I am only saying what it sounds like."],
  ["The old man in the village looked at me today.","And?","And nothing. He just looked. I would rather he had shouted."]]
+# What is drawn: pieces from assets/props/outpost.glb (tools/blender/outpost.py), in the same places as the solids above
+M=[]
+def put(m,x,z,y=0,r=0,s=None): M.append({'m':m,'p':[round(x,3),y,round(z,3)],**({'r':r} if r else {}),**({'s':s} if s else {})})
+put('barracks',-14.5,-13.25); put('watchroom',14.5,-12); put('shed',-24,8); put('truck',-24,8); put('tower',TX,TZ)
+for x,z,w,r in ((6.2,17.4,3.2,0),(-6.4,17.8,2.6,18),(1.6,-6.2,2.8,0),(17,2.4,2.6,90),(-13.2,-4.2,2.4,12)): put('bags',x,z,r=r,s=[round(w/2.6,3),1,1])
+for o in list(S):
+    if o.get('note')=='barrier': put('tblock',o['p'][0],o['p'][2],r=o.get('r',0))
+    if o.get('note')=='crate': k=o['d'][0]; put('crate',o['p'][0],o['p'][2],o['p'][1],o.get('r',0),[k,k,k])
+put('logs',26.4,16.6); put('logs_low',-28.4,-6.4); put('barrel',2.2,4.6); put('bench',4.1,5.4,r=-60); put('bench',.7,6.4,r=30); put('generator',7.8,-3.6)
+for x,z in ((-5,21),(9.8,-5.2),(-8.4,-6.6)): put('post',x,z)
+put('pillar',-3.4,22); put('pillar',3.4,22,r=180); put('arm',-3.4,22.6)
+put('bunk',-15.4,-15.7,.05); put('bunk_bare',-13.2,-15.7,.05); put('bunk',-11,-15.7,.05); put('table',-18.6,-10.6,.05); put('lockers',-19.4,-13.4,.05); put('desk',16.4,-13.9,.05); put('cabinet',11.75,-14.3,.05)
+for x0,z0,x1,z1,r in FENCES:
+    n=max(1,round((abs(x1-x0)+abs(z1-z0))/3)); q=(abs(x1-x0)+abs(z1-z0))/n
+    for i in range(n+1): put('fpost',x0+(x1-x0)*i/n,z0+(z1-z0)*i/n,r=r)
+    for i in range(n): put('wire',x0+(x1-x0)*(i+.5)/n,z0+(z1-z0)*(i+.5)/n,r=r,s=[round(q/3,3),1,1])
+for o in S:
+    if o['m']!='fence': o['seen']=False
 L={'name':'outpost','title':'The outpost','lead':'Five soldiers, one radio net, and a fire they would rather not leave.','order':1,'spawn':[-44,.6,60],'spawnYaw':-42,'wind':[1.8,0,1.1],
  'menu':{'p':[15,5.2,40],'look':[-4,1.2,0]},'day':{'sky':.42,'sun':.45},'nav':[-80,-66,80,92],
  'terrain':{'seed':19,'area':[-430,-430,430,430],'fine':[-64,-60,64,92],'roll':5.5,'flats':[{'r':[-36,-26,36,26],'fade':20},{'r':[-6,20,6,74],'fade':18}],'mounds':[{'p':[-24,38],'d':[26,14],'h':2.4},{'p':[26,42],'d':[22,16],'h':2.0},{'p':[44,-6],'d':[14,40],'h':2.6}],'rim':[-150,-150,150,150]},
- 'solids':S,'stairs':[],'ladders':[{'id':'tower-ladder','p':[TX+1.62,0,TZ+.55],'r':90,'h':TH}],'ziplines':[],'rappels':[],'uses':[],'targets':[],
- 'signs':[{'t':'STOP','p':[-3.4,1.7,22.22],'r':0,'w':.8},{'t':'STORE','p':[-8.98,2.3,-10.5],'r':90,'w':1.0}],'flags':[],
+ 'solids':S,'models':M,'stairs':[],'ladders':[{'id':'tower-ladder','p':[TX+1.62,0,TZ+.55],'r':90,'h':TH}],'ziplines':[],'rappels':[],'uses':[],'targets':[],
+ 'ruts':[[[0,74],[.3,42],[0,25],[-2.2,17],[-8.5,13.6],[-16.5,14],[-22,15.6],[-24,11.5],[-24,9]]],
+ 'signs':[{'t':'STOP','p':[-3.4,1.7,22.22],'r':0,'w':.8},{'t':'STORE','p':[-8.94,2.3,-10.5],'r':90,'w':1.0}],'flags':[],
  'lamps':[{'p':[-5,3.95,21.7],'range':11},{'p':[9.8,3.95,-4.5],'range':11},{'p':[-8.4,3.95,-5.9],'range':11},{'p':[-14.5,2.5,-12.6],'range':8},{'p':[14.5,2.5,-12],'range':8},{'p':[2.2,1.0,4.6],'range':9,'fire':True}],
  'pines':[{'x':[-120,-37],'z':[-110,120],'n':520},{'x':[37,120],'z':[-110,120],'n':520},{'x':[-37,37],'z':[-120,-27],'n':260},{'x':[-37,-9],'z':[30,120],'n':150},{'x':[9,37],'z':[30,120],'n':150},{'x':[-400,400],'z':[-400,400],'n':2600}],
  'zones':[{'a':'room','min':[-20,-1,-17],'max':[-9,3,-9.5]},{'a':'room','min':[11,-1,-15],'max':[18,3,-9]},{'a':'forest','min':[-150,-20,28],'max':[150,40,150]},{'a':'forest','min':[-150,-20,-150],'max':[-36,40,28]},{'a':'forest','min':[36,-20,-150],'max':[150,40,28]}],
  'covers':covers,'kit':{'shepherd':10,'sable':2},'guards':guards,'alarms':[[10.86,1.35,-9.3]],
  'hides':[{'id':'logs','p':[-29.9,.02,-6.4],'label':'Hide him behind the logs'},{'id':'pile','p':[26.4,.02,18.4],'label':'Hide him behind the logs'},{'id':'truck','p':[-26.4,.02,10.4],'label':'Hide him behind the truck'},{'id':'hut','p':[19.4,.02,-13.2],'label':'Hide him behind the hut'}],
  'chatter':chatter}
-json.dump(L,open(sys.argv[1],'w',encoding='utf8',newline='\n'),separators=(',',':'),ensure_ascii=False); print(len(S),'solids')
+json.dump(L,open(sys.argv[1],'w',encoding='utf8',newline='\n'),separators=(',',':'),ensure_ascii=False); print(len(S),'solids',len(M),'models')

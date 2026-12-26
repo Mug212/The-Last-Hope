@@ -48,3 +48,10 @@ describe('the outpost', () => {
     }
   }, 60000);
 });
+
+it('every model the level asks for is in the kit', () => {
+  const b = readFileSync('assets/props/outpost.glb'), names = new Set((JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)).toString()) as { nodes: { name: string }[] }).nodes.map((n) => n.name)), l = JSON.parse(readFileSync('missions/outpost/level.json', 'utf8')) as { models: { m: string }[]; solids: { m: string; seen?: boolean }[] };
+  expect(l.models.length).toBeGreaterThan(100); expect(l.models.filter((m) => !names.has(m.m))).toEqual([]);
+  // The wire is the only solid drawn as it is: everything else has a model in its place
+  expect(l.solids.filter((x) => x.seen !== false && x.m !== 'fence')).toEqual([]);
+});

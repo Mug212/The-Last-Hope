@@ -38,7 +38,8 @@
 **The look (brought forward from Phase 4 at the owner's request)**
 
 - Scanned firs, rocks, snow, wood, concrete, metal and cloth; mountains; a photographed sky with a low sun
-- Guns, hands, Yusuf and the soldiers built in Blender. Shadows over the whole valley
+- Guns, hands, Yusuf, the soldiers and the whole outpost built in Blender. Shadows over the whole valley
+- Worn paths show where guards walk, wheel ruts lead to the shed, and Yusuf's own footprints stay visible
 
 **Simplified for now**
 
@@ -49,15 +50,18 @@
 
 | | Low, Intel UHD | Medium, GTX 1650 |
 |---|---|---|
-| Outpost, worst view | 27 ms (37 FPS) | 17 ms |
-| Five men firing | 24 ms | 12 ms |
+| Outpost, worst view | 32 ms (31 FPS) | 12 ms (87 FPS) |
+| Five men firing | 25 ms | 10 ms |
 | Range, firing | not measured | 12 ms |
-| Start to menu | 11 to 26 s | 11 s |
-| Draw calls, triangles | 118, 651k | 153, 1,139k |
-| Five guards fighting, CPU per tick | 0.3 ms, 99% under 3 ms | 0.2 ms, 99% not reliable: the laptop was busy |
+| Start to menu | 10 to 26 s | 11 to 16 s |
+| Five guards fighting, CPU per tick | 0.2 ms, 99% under 2 ms | 0.2 ms, 99% under 1.5 ms |
 
 - Memory is flat over 8.5 simulated minutes. No frame over 34 ms in 1,800 frames of fighting on Medium.
-- Low draws more triangles than its budget (400k) in the bunkhouse, and still holds its frame rate.
+- Low draws up to about 950k triangles where its budget says 400k, and still holds its frame rate.
+- Times above 30 FPS need a quiet machine: with other heavy programs open they doubled.
+- Browser tests run one at a time. Each copy of the game takes about 1.5 GB, and two at once on the 8 GB machine made four starts miss the 40-second limit; the same four passed alone. Not checked: whether the outpost models made starting slower.
+- One Medium view, at the corner of the watch room, draws 1,249k triangles where the budget says 1,200k.
+- The build is 38 MB of the allowed 40, before the web server compresses it.
 - **Open question:** on the Intel chip the start hung or crashed four times while another project's browser used the same chip and memory was nearly full. It never happened alone. Check on a free machine: `docs/MANUAL_QA.md`.
 
 ## Deferred, and not in the UI
@@ -100,3 +104,5 @@
 | 2026-12-26 | Places come from the folders in `missions/`, sorted by `order` | A new one needs no code |
 | 2026-12-26 | A guard who sees Yusuf within 10 m shoots first and radios after | Talking into a radio at that distance looked absurd |
 | 2026-12-26 | Browser tests and pictures run on the separate graphics card when there is one | Four times faster, and closer to what players use |
+| 2026-12-26 | Detailed models only look. The simple solids in the level file still stop bullets and people | Fast, testable without graphics, and both come from the same measurements |
+| 2026-12-26 | Low has shorter shaders, no edge smoothing and one lamp light | The ground alone took half of each frame on an Intel UHD |

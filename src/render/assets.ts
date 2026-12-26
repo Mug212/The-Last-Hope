@@ -10,7 +10,7 @@ export type Scan = (typeof surfaces)[number];
 export interface Maps { c: Texture; n: Texture; r: Texture }
 export interface Assets {
   scans: Record<Scan, Maps>;
-  guns: Record<WeaponId, Group>; far: Map<string, Mesh>; hand: Mesh[]; sleeve: Mesh; yusuf: Group; soldier: Group; nature: Map<string, Mesh>; targets: Map<string, Object3D>; firs: Map<string, Group>;
+  guns: Record<WeaponId, Group>; far: Map<string, Mesh>; hand: Mesh[]; sleeve: Mesh; yusuf: Group; soldier: Group; nature: Map<string, Mesh>; /** Pieces of huts, truck and yard things by name. */ kit: Map<string, Object3D>; targets: Map<string, Object3D>; firs: Map<string, Group>;
   tree: Record<'young_leaf' | 'young_leaf_n' | 'young_wood' | 'young_wood_n' | 'tall_leaf' | 'tall_leaf_n' | 'tall_wood' | 'tall_wood_n' | 'far' | 'far_n', Texture>;
   sky: Texture; environment: Texture; mountain: { normal: Texture; mask: Texture; heights: Uint16Array };
 }
@@ -48,10 +48,10 @@ export async function loadAssets(progress: (f: number) => void, small = false): 
   const nodes = async (path: string): Promise<Group> => (await load(gl, path)).scene;
   const meshes = (g: Group): Map<string, Mesh> => { const m = new Map<string, Mesh>(); g.traverse((o) => { if (o instanceof Mesh) m.set(o.name, o); }); return m; };
   const treeNames = ['young_leaf', 'young_leaf_n', 'young_wood', 'young_wood_n', 'tall_leaf', 'tall_leaf_n', 'tall_wood', 'tall_wood_n', 'far', 'far_n'] as const;
-  const [scanList, gunList, far, hands, yusuf, soldier, nature, targets, firs, treeList, sky, environment, normal, mask, heights] = await Promise.all([
+  const [scanList, gunList, far, hands, yusuf, soldier, nature, targets, kit, firs, treeList, sky, environment, normal, mask, heights] = await Promise.all([
     Promise.all(surfaces.map(async (s) => { const [c, n, r] = await Promise.all([tex(`materials/${s}_c.webp`, true), tex(`materials/${s}_n.webp`, false), tex(`materials/${s}_r.webp`, false)]); return [s, { c, n, r }] as const; })),
     Promise.all((['shepherd', 'sable', 'volk', 'longinus'] as const).map(async (g) => [g, await nodes(`guns/${g}.glb`)] as const)),
-    nodes('guns/far.glb'), nodes('people/hands.glb'), nodes('people/yusuf.glb'), nodes('people/soldier.glb'), nodes('props/nature.glb'), nodes('props/targets.glb'), nodes('trees/firs.glb'),
+    nodes('guns/far.glb'), nodes('people/hands.glb'), nodes('people/yusuf.glb'), nodes('people/soldier.glb'), nodes('props/nature.glb'), nodes('props/targets.glb'), nodes('props/outpost.glb'), nodes('trees/firs.glb'),
     // glTF puts the texture origin at the top, so tree textures are not flipped
     Promise.all(treeNames.map(async (n) => [n, await tex(`trees/${n}.webp`, !n.endsWith('_n'), !n.startsWith('far'), false)] as const)),
     tex('landscape/sky.webp', false, true), track('landscape/environment.bin', async () => { const r = await fetch(url('landscape/environment.bin')); if (!r.ok) throw new Error(String(r.status)); return skyLight(new Uint16Array(await r.arrayBuffer())); }),
@@ -65,7 +65,7 @@ export async function loadAssets(progress: (f: number) => void, small = false): 
   }
   const byName = (g: Group): Map<string, Group> => new Map(g.children.map((c) => [c.name, c as Group]));
   return {
-    scans: Object.fromEntries(scanList) as Assets['scans'], guns: Object.fromEntries(gunList) as Assets['guns'], hand: hands.getObjectByName('hand')!.children.filter((c): c is Mesh => c instanceof Mesh), sleeve: hands.getObjectByName('sleeve') as Mesh, yusuf, soldier, far: meshes(far), nature: meshes(nature), targets: byName(targets), firs: byName(firs),
+    scans: Object.fromEntries(scanList) as Assets['scans'], guns: Object.fromEntries(gunList) as Assets['guns'], hand: hands.getObjectByName('hand')!.children.filter((c): c is Mesh => c instanceof Mesh), sleeve: hands.getObjectByName('sleeve') as Mesh, yusuf, soldier, far: meshes(far), nature: meshes(nature), targets: byName(targets), kit: byName(kit), firs: byName(firs),
     tree: Object.fromEntries(treeList) as Assets['tree'], sky, environment, mountain: { normal, mask, heights },
   };
 }

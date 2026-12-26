@@ -11,10 +11,12 @@ import { weapons } from '../sim/weapons';
 import { newHit } from '../sim/world';
 import type { BuiltLevel } from '../world/level';
 import type { Assets, Scan } from './assets';
+import { furnish } from './dressing';
 import { Effects } from './effects';
 import { Figure } from './figure';
 import { LampLights } from './lampLights';
 import { Landscape } from './landscape';
+import { Prints } from './prints';
 import { dress, painted, scanned, setupShading, shared, SUN, SUN_COLOR, SUN_POWER } from './shading';
 import { Soldiers } from './soldiers';
 import { box, rod, TargetsView } from './targetsView';
@@ -46,7 +48,7 @@ export class View {
   private snow: Points;
   private flags: { mesh: Mesh; base: Float32Array }[] = [];
   private board: { ctx: CanvasRenderingContext2D; tex: CanvasTexture; lines: string[] } | null = null;
-  private lamps: LampLights;
+  private lamps: LampLights; private prints: Prints;
   private time = 0;
   private hit = newHit();
   private eye = new Vector3(); private eye2 = new Vector3(); private tmp = new Vector3(); private back = new Vector3();
@@ -63,12 +65,12 @@ export class View {
     const sc = this.sun.shadow.camera; sc.left = sc.bottom = -38; sc.right = sc.top = 38; sc.near = 1; sc.far = 210; this.sun.shadow.bias = -0.0004; this.sun.shadow.normalBias = 0.03;
     this.figure = new Figure(assets.yusuf, level.file, (m) => { m.material = dress(m.material as MeshStandardMaterial, { key: 'person' }); });
     this.scene.add(this.sun, this.sun.target, this.camera, this.figure.root, this.figure.ropes);
-    this.land = new Landscape(this.scene, level, assets); this.buildStatic(); this.buildProps();
+    this.land = new Landscape(this.scene, level, assets); this.buildStatic(); this.buildProps(); furnish(this.scene, level.file.models ?? [], assets, (g) => this.land.cast(g), (q) => this.insideOf(q) > 0);
     if (level.file.targets.length) this.buildBoard();
     this.snow = this.buildSnow();
     this.targets = new TargetsView(this.scene, level.sim.targets, assets);
     this.effects = new Effects(this.scene, level.sim.world, level.sim.bullets, this.targets);
-    this.lamps = new LampLights(this.scene, level.sim.lights.lamps, this.effects, (q) => this.insideOf(q) > 0, settings.quality === 'low' ? 1 : undefined); this.soldiers = new Soldiers(this.scene, level.sim, assets, this.effects);
+    this.lamps = new LampLights(this.scene, level.sim.lights.lamps, this.effects, (q) => this.insideOf(q) > 0, settings.quality === 'low' ? 1 : undefined); this.prints = new Prints(this.scene, level.sim.tracks, () => level.sim.player.yaw); this.soldiers = new Soldiers(this.scene, level.sim, assets, this.effects);
     this.model = new ViewModel(level.sim, assets);
     this.applySettings();
   }
@@ -92,11 +94,11 @@ export class View {
     const S = this.assets.scans;
     for (const [s, g] of this.level.visual) {
       const c = cover[s]; let m: Material;
-      if (s === 'fence') m = dress(new MeshStandardMaterial({ map: fenceTexture(), alphaTest: 0.35, side: DoubleSide, roughness: 0.5, metalness: 0.6 }), { key: 'fence' });
+      if (s === 'fence') m = dress(new MeshStandardMaterial({ map: fenceTexture(), transparent: true, depthWrite: false, side: DoubleSide, roughness: 0.5, metalness: 0.6 }), { key: 'fence' });
       else if (s === 'water') m = dress(new MeshStandardMaterial({ color: 0x1c2a30, roughness: 0.06, metalness: 0.1 }), { key: 'water', normal: 'normal = normalize(normal + (texture2D(tNoise, vW.xz / 2.7).rgb - .5) * .03);' });
       else if (s === 'glass') m = dress(new MeshStandardMaterial({ color: 0xaec4c8, transparent: true, opacity: 0.2, roughness: 0.03 }), { key: 'pane' });
       else m = scanned(S[c.scan], c.m, { tint: c.tint, metal: c.metal, rough: c.rough, cap: true, snow: S.snow });
-      const mesh = new Mesh(g, m); mesh.receiveShadow = true; mesh.castShadow = s !== 'snow' && s !== 'glass' && s !== 'water'; mesh.matrixAutoUpdate = false; if (s !== 'glass' && s !== 'water' && s !== 'fence') mesh.renderOrder = -5; // walls first: what they hide is then never painted
+      const mesh = new Mesh(g, m); mesh.receiveShadow = true; mesh.castShadow = s !== 'snow' && s !== 'glass' && s !== 'water' && s !== 'fence'; mesh.matrixAutoUpdate = false; if (s !== 'glass' && s !== 'water' && s !== 'fence') mesh.renderOrder = -5; // walls first: what they hide is then never painted
       this.scene.add(mesh); if (mesh.castShadow && s !== 'fence') this.land.cast(g);
     }
   }
@@ -220,7 +222,7 @@ export class View {
     if (this.film) { cam.position.set(this.film.p[0]!, this.film.p[1]!, this.film.p[2]!); cam.lookAt(this.film.look[0]!, this.film.look[1]!, this.film.look[2]!); cam.fov = this.fov = this.film.fov; }
     cam.updateProjectionMatrix(); cam.updateMatrixWorld();
 
-    this.effects.camera.copy(cam.position); this.figure.update(p, alpha, dt); this.soldiers.update(alpha, dt); this.lamps.update(cam.position, this.time, dt);
+    this.effects.camera.copy(cam.position); this.figure.update(p, alpha, dt); this.soldiers.update(alpha, dt); this.lamps.update(cam.position, this.time, dt); this.prints.update();
     this.targets.update(alpha);
     this.effects.update(dt, this.renderer.domElement.height, this.fov * DEG);
     this.model.hidden = this.menuCam || !!this.film || p.dead;

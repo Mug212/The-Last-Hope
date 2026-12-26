@@ -11,6 +11,7 @@ The raw downloads live in `assets/source/`, which is not committed. `npm run ass
 | `assets/people/hands.glb` | MakeHuman base mesh (below), own glove and poses | `tools/blender/hands.py` |
 | `assets/people/yusuf.glb`, `soldier.glb` | MakeHuman base mesh (below), own clothes and gear, surfaces from `denim_fabric`, `poly_wool_herringbone`, `hessian_230`, `brown_leather` | `tools/blender/people.py` |
 | `assets/props/nature.glb` | `boulder_01`, `rock_moss_set_01`, `tree_stump_01`, `dead_tree_trunk`, `dry_branches_medium_01`, `grass_medium_01` | `tools/blender/props.py` |
+| `assets/props/outpost.glb` | Own models, no pictures inside: the game puts the scans below on them | `tools/blender/outpost.py` |
 | `assets/props/targets.glb` | Own models | `tools/blender/props.py` |
 | `assets/trees/` | `fir_tree_01`, `fir_sapling_medium` | `tools/blender/trees.py`, `tools/pack_trees.py` |
 | `assets/materials/` | The surface scans below | `tools/pack_materials.py` |

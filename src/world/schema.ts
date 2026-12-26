@@ -6,7 +6,9 @@ import type { TerrainSpec } from './terrain';
 
 type P3 = [number, number, number];
 /** `p` is the centre of the base, `d` is width, height, depth. For `cyl`, `d` is diameter, height. */
-export interface SolidSpec { s: 'box' | 'cyl'; p: P3; d: P3 | [number, number]; m: Surface; r?: number; rx?: number; rz?: number; note?: string }
+export interface SolidSpec { s: 'box' | 'cyl'; p: P3; d: P3 | [number, number]; m: Surface; r?: number; rx?: number; rz?: number; note?: string; /** False for a solid that stops things but is not drawn, because a model stands there. */ seen?: boolean }
+/** A piece of the kit in assets/props/outpost.glb: its name, the centre of its base, turn in degrees and size. */
+export interface ModelSpec { m: string; p: P3; r?: number; s?: P3 }
 export interface LevelFile {
   name: string; title: string;
   /** One sentence for the menu, and its place in the list there. */
@@ -15,6 +17,8 @@ export interface LevelFile {
   /** Shaped ground. Without it, the solids must include a floor. */
   terrain?: TerrainSpec;
   solids: SolidSpec[];
+  /** Detailed models. They only look: `solids` stop bullets and people. */
+  models?: ModelSpec[];
   stairs: { p: P3; r: number; steps: number; w: number; rise: number; run: number; m: Surface }[];
   ladders: { id: string; p: P3; r: number; h: number }[];
   ziplines: { id: string; a: P3; b: P3 }[];
@@ -28,6 +32,8 @@ export interface LevelFile {
   /** Where the camera drifts behind the menu. */
   menu?: { p: P3; look: P3 };
   pines: { x: [number, number]; z: [number, number]; n: number }[];
+  /** Wheel marks in the snow, as lines of [x, z] points down the middle. */
+  ruts?: [number, number][][];
   zones: { a: Acoustic; min: P3; max: P3 }[];
   /** Roofed places. `sky` is the share of outdoor light that gets in. */
   covers?: { min: P3; max: P3; sky: number }[];
@@ -89,6 +95,7 @@ export function validateLevel(raw: unknown): string[] {
     if (!Array.isArray(o.d) || o.d.length !== n || !o.d.every((v) => num(v) && v > 0)) bad(w, `d needs ${n} positive numbers`);
     surface(w, o.m);
   });
+  if (l.models !== undefined) each('models', (o, w) => { if (typeof o.m !== 'string' || !o.m) bad(w, 'm needs the name of a piece'); if (!p3(o.p)) bad(w, 'p needs [x, y, z]'); if (o.r !== undefined && !num(o.r)) bad(w, 'r needs a number'); if (o.s !== undefined && !(p3(o.s) && (o.s as number[]).every((v) => v > 0))) bad(w, 's needs three positive numbers'); });
   each('stairs', (o, w) => { if (!p3(o.p)) bad(w, 'p'); if (!num(o.rise) || o.rise > 0.3) bad(w, 'rise must be 0.3 or less'); surface(w, o.m); });
   each('ladders', (o, w) => { id(w, o.id); if (!p3(o.p)) bad(w, 'p'); if (!num(o.h) || o.h < 1.5) bad(w, 'h must be at least 1.5'); });
   each('ziplines', (o, w) => {
@@ -103,6 +110,7 @@ export function validateLevel(raw: unknown): string[] {
   each('flags', (o, w) => { if (!p3(o)) bad(w, 'needs [x, y, z]'); });
   each('lamps', (o, w) => { if (!p3(o.p)) bad(w, 'p'); });
   each('pines', (o, w) => { if (!num(o.n)) bad(w, 'n'); });
+  if (l.ruts !== undefined && (!Array.isArray(l.ruts) || !l.ruts.every((r) => Array.isArray(r) && r.length > 1 && r.every((q) => Array.isArray(q) && q.length === 2 && q.every(num))))) bad('ruts', 'needs lines of at least two [x, z] points');
   each('zones', (o, w) => { if (!acoustics.includes(o.a as string)) bad(w, `unknown acoustic "${String(o.a)}"`); if (!p3(o.min) || !p3(o.max)) bad(w, 'min and max'); });
   if (l.covers !== undefined) each('covers', (o, w) => { if (!p3(o.min) || !p3(o.max) || !num(o.sky)) bad(w, 'needs min, max and sky'); });
   if (l.guards !== undefined) {

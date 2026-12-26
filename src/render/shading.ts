@@ -111,13 +111,13 @@ if (!LIGHTS.includes('valleySun')) console.warn('The sun shadow hook did not mat
 
 export const lay = (t: Texture, metres: number): Texture => { const c = t.clone(); c.repeat.set(1 / metres, 1 / metres); return c; };
 /** A scanned surface tiled in metres. Large blotches hide the repeat, and snow lies where `cap` says it can. */
-export function scanned(maps: Maps, metres: number, o: { tint?: number; metal?: number; rough?: number; bump?: number; cap?: boolean; snow?: Maps; key?: string } = {}): MeshStandardMaterial {
-  const r = lay(maps.r, metres), m = new MeshStandardMaterial({ map: lay(maps.c, metres), normalMap: lay(maps.n, metres), roughnessMap: r, aoMap: r, metalness: o.metal ?? 0, roughness: o.rough ?? 1, color: o.tint ?? 0xffffff });
+export function scanned(maps: Maps, metres: number, o: { tint?: number; metal?: number; rough?: number; bump?: number; cap?: boolean; snow?: Maps; /** The vertices carry tint and corner shade. */ colours?: boolean } = {}): MeshStandardMaterial {
+  const r = lay(maps.r, metres), m = new MeshStandardMaterial({ map: lay(maps.c, metres), normalMap: lay(maps.n, metres), roughnessMap: r, aoMap: r, metalness: o.metal ?? 0, roughness: o.rough ?? 1, color: o.tint ?? 0xffffff, vertexColors: !!o.colours });
   if (o.metal) m.metalnessMap = r;
   m.normalScale.setScalar(o.bump ?? 1);
   const cap = !!o.cap && !!o.snow;
   return dress(m, {
-    key: `scan-${cap}`, uniforms: cap ? { tSnow: { value: o.snow!.c }, tSnowN: { value: o.snow!.n } } : {},
+    key: `scan-${cap}-${!!o.colours}`, uniforms: cap ? { tSnow: { value: o.snow!.c }, tSnowN: { value: o.snow!.n } } : {},
     vhead: cap ? 'attribute float cap; varying float vCap;' : '', vertex: cap ? 'vCap = cap;' : '',
     head: cap ? 'varying float vCap; uniform sampler2D tSnow, tSnowN; float lies;' : '',
     colour: `{ vec2 g_ = abs(vNw.y) > .6 ? vW.xz : vec2(vW.x + vW.z, vW.y); vec4 z_ = texture2D(tNoise, g_ / 17.); diffuseColor.rgb *= .74 + .5 * mix(z_.r, z_.b, .4); }

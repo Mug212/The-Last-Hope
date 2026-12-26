@@ -23,6 +23,8 @@ export interface BuiltLevel {
   ground: { geometry: BufferGeometry; cols: number; rows: number } | null;
   trees: Tree[];
   rocks: Rock[];
+  /** The ways guards walk on their rounds. */
+  paths: V3[][];
   /** Everything solid in one mesh. */
   solid: BufferGeometry;
   acousticAt(p: V3): Acoustic;
@@ -73,7 +75,7 @@ export function buildLevel(raw: unknown, seed = 1, nav?: (solid: BufferGeometry,
     g.setAttribute('solid', new BufferAttribute(new Float32Array(g.getAttribute('position').count).fill(i), 1));
     surfaceOf.push(s.m);
     all.push(g);
-    (bySurface.get(s.m) ?? bySurface.set(s.m, []).get(s.m)!).push(g);
+    if (s.seen !== false) (bySurface.get(s.m) ?? bySurface.set(s.m, []).get(s.m)!).push(g);
     const c = v3(s.p[0], s.p[1] + h / 2, s.p[2]);
     if (cyl) phys.addCylinder(c, s.d[0]! / 2, h / 2);
     else phys.addLargeBox(c, v3(s.d[0]! / 2, h / 2, (s.d as number[])[2]! / 2), { x: q.x, y: q.y, z: q.z, w: q.w });
@@ -123,9 +125,10 @@ export function buildLevel(raw: unknown, seed = 1, nav?: (solid: BufferGeometry,
   const visual = new Map<Surface, BufferGeometry>();
   for (const [k, list] of bySurface) visual.set(k, mergeGeometries(list));
 
+  const paths = walk ? (file.guards ?? []).flatMap((g) => (g.route.length < 2 ? [] : g.route.map((s, i) => { const a = up(s.p), b = up(g.route[(i + 1) % g.route.length]!.p), way = a.y < 1 && b.y < 1 ? walk.path(a, b) : null; return way ? [a, ...way] : []; }))) : [];
   const sim = new Sim(phys, world, toSimLevel(file, trees), seed, walk);
   return {
-    file, sim, visual, terrain, ground, trees, rocks, solid,
+    file, sim, visual, terrain, ground, trees, rocks, paths, solid,
     acousticAt: (p) => {
       for (const z of file.zones) {
         if (p.x > z.min[0] && p.x < z.max[0] && p.y > z.min[1] && p.y < z.max[1] && p.z > z.min[2] && p.z < z.max[2]) return z.a;
