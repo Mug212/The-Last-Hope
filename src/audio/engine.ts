@@ -2,9 +2,10 @@ import type { Vector3 } from 'three';
 import { makeAudioContext } from '../core/safe';
 import { newHit, type Acoustic, type SimEvents, type StaticWorld, type WeaponId } from '../sim/world';
 import type { V3 } from '../sim/math';
-import type { Surface } from '../sim/surfaces';
+import { surfaces, type Surface } from '../sim/surfaces';
+import { armsIn } from '../sim/weapons';
 import type { BuiltLevel } from '../world/level';
-import { footstep, gunshot, loop, recipes, space, type Clip, type StepSurface } from './synth';
+import { footstep, gunshot, loop, recipes, shoots, space, type Clip, type StepSurface } from './synth';
 
 const RATE = 48000, SOUND = 343, MAX_VOICES = 48;
 const files = import.meta.glob('/assets/audio/**/*.{mp3,ogg,wav,m4a}', { query: '?url', import: 'default', eager: true }) as Record<string, string>;
@@ -35,6 +36,8 @@ export class AudioEngine {
   private place: Acoustic = 'valley';
   private breathT = 0;
   private statics: StaticWorld | null = null;
+  /** Only the guns of this mission get a voice. */
+  private arms: WeaponId[] = [];
   /** Sounds that go on: fires and sirens. Each has its own place, and starts and stops by itself. */
   private sources: { clip: string; at: V3; gain: number; ref: number; on: () => boolean; t: number; /** Seconds to die away. */ fade?: number; rate?: () => number; /** Heard over every wall. */ high?: boolean; node?: { src: AudioBufferSourceNode; g: GainNode; f: BiquadFilterNode; p: PannerNode } }[] = [];
   private pull: (() => number) | null = null; private pullT = 0;
@@ -43,7 +46,7 @@ export class AudioEngine {
   async synthesise(progress: (f: number) => void): Promise<void> {
     const jobs: (() => void)[] = [];
     const add = (k: string, n: number, make: (seed: number) => Clip): void => { for (let i = 0; i < n; i++) jobs.push(() => { const l = this.clips.get(k) ?? []; l.push(make(i * 97 + 13)); this.clips.set(k, l); }); };
-    for (const w of ['shepherd', 'sable', 'volk', 'longinus'] as WeaponId[]) add(`gun_${w}`, w === 'volk' ? 5 : 3, (s) => gunshot(RATE, w, s));
+    for (const w of this.arms) if (shoots(w)) add(`gun_${w}`, w === 'volk' || w === 'kestrel' || w === 'halberd' ? 5 : 3, (s) => gunshot(RATE, w, s));
     for (const s of steps) add(`step_${s}`, 6, (n) => footstep(RATE, s, n));
     for (const [k, f] of Object.entries(recipes)) add(k, /^hit|brass|ricochet|rung|cloth|rattle/.test(k) ? 4 : 2, (n) => f(RATE, n));
     add('loop_wind', 1, () => loop(RATE, 'wind')); add('loop_zip', 1, () => loop(RATE, 'zip', 3)); if (this.sources.some((s) => s.clip === 'loop_fire')) add('loop_fire', 1, () => loop(RATE, 'fire', 5)); if (this.sources.some((s) => s.clip === 'loop_siren')) add('loop_siren', 1, () => loop(RATE, 'siren', 6)); for (const k of ['engine', 'truck', 'drone', 'hum', 'prop'] as const) if (this.sources.some((s) => s.clip === `loop_${k}`)) add(`loop_${k}`, 1, () => loop(RATE, k, 4));
@@ -123,19 +126,29 @@ export class AudioEngine {
   }
 
   attach(level: BuiltLevel): void {
-    const bus = level.sim.bus, me = (): V3 => level.sim.player.pos; this.statics = level.sim.world;
+    const bus = level.sim.bus, me = (): V3 => level.sim.player.pos; this.statics = level.sim.world; this.arms = armsIn(level.file);
     const on = <K extends keyof SimEvents>(k: K, f: (e: SimEvents[K]) => void): void => { bus.on(k, f); };
     on('shot', (e) => {
       const tail: Record<Acoustic, number> = { valley: 0.62, forest: 0.6, courtyard: 0.75, room: 0.95 };
-      this.play(`gun_${e.weapon}`, { bus: 'self', gain: this.place === 'room' && !e.suppressed ? 1.1 : 1, send: tail[this.place] * (e.suppressed ? 0.28 : e.weapon === 'volk' ? 0.62 : 1) });
-      if (!e.suppressed) this.deafen(this.place === 'room' ? 1 : e.weapon === 'volk' ? 0.35 : 0.6);
+      this.play(`gun_${e.weapon}`, { bus: 'self', gain: this.place === 'room' && !e.suppressed ? 1.1 : 1, send: tail[this.place] * (e.suppressed ? 0.28 : light[e.weapon] ? 0.62 : 1) });
+      if (!e.suppressed) this.deafen(this.place === 'room' ? 1 : light[e.weapon] ?? 0.6);
     });
+    const light: Partial<Record<WeaponId, number>> = { volk: 0.35, halberd: 0.33, kestrel: 0.2, brandt: 0.3 };
+    on('swing', (e) => { this.play('swish', { bus: 'self', gain: e.kind === 'throw' ? 0.9 : 0.75, rate: e.kind === 'throw' ? 1.25 : 1 }); this.play('cloth', { bus: 'self', gain: 0.5 }); });
+    on('knife', (e) => { if (e.phase === 'taken') this.play('steel_in', { bus: 'self', gain: 0.4, rate: 1.3 }); });
+    on('grenade', (e) => {
+      const soft = e.surface === 'snow' || e.surface === 'grass' || e.surface === 'earth' || e.surface === 'dirt';
+      if (e.phase === 'pin') this.play('pin', { bus: 'self', gain: 0.9, delay: 0.14 }); else if (e.phase === 'throw') this.play('cloth', { bus: 'self', rate: 0.8 });
+      else if (e.phase === 'bounce') this.play(soft ? 'step_dirt' : 'clink', { at: e.pos, gain: soft ? 0.7 : 1, ref: 7, send: 0.08 });
+      else this.play(`bang_${e.kind}`, { at: e.pos, gain: e.kind === 'smoke' ? 0.9 : 2.2, ref: e.kind === 'smoke' ? 6 : 34, send: e.kind === 'smoke' ? 0.05 : 0.9 });
+    });
+    on('stunned', (e) => { this.deafen(Math.min(1, 0.4 + e.amount)); if (e.amount > 0.25) this.play('ringing', { bus: 'self', gain: e.amount * 1.1 }); });
     on('dry', () => this.play('dry', { bus: 'self' }));
     on('mode', () => this.play('mode', { bus: 'self' }));
     on('bolt', (e) => this.play(`bolt_${e.weapon}_${e.stage}`, { bus: 'self', gain: 0.95, send: 0.05 }));
     on('reload', (e) => {
       const n = ({ start: 'cloth', magOut: 'mag_out', magIn: 'mag_in', round: 'round_in', release: 'release', done: null } as const)[e.stage];
-      if (n) this.play(n, { bus: 'self', gain: 0.9, rate: e.weapon === 'sable' ? 1.22 : e.weapon === 'longinus' ? 0.88 : 1 });
+      if (n) this.play(n, { bus: 'self', gain: 0.9, rate: e.weapon === 'sable' || e.weapon === 'kestrel' ? 1.22 : e.weapon === 'brandt' ? 1.1 : e.weapon === 'longinus' ? 0.88 : 1 });
     });
     on('swap', () => this.play('cloth', { bus: 'self' }));
     on('aim', () => this.play('cloth', { bus: 'self', gain: 0.45, rate: 1.3 }));
@@ -147,7 +160,10 @@ export class AudioEngine {
       else if (Math.random() < 0.35) this.play('cloth', { bus: 'self', gain: 0.3 });
     });
     on('land', (e) => { this.play('land', { bus: 'self', gain: Math.min(1, 0.25 + e.drop * 0.18) }); this.play(`step_${stepOf[e.surface] ?? (e.surface as StepSurface)}`, { bus: 'self', gain: 0.9 }); });
-    on('impact', (e) => { if (!e.exit && !(e.surface === 'metal' && e.target >= 0) && e.surface !== 'glass') this.play(hitOf[e.surface], { at: e.pos, gain: 0.5 + e.energy * 0.6, ref: 9, send: 0.12 }); });
+    let struck = 0, first = 0;
+    on('impact', (e) => { const now = performance.now(); if (now - first > 30) { first = now; struck = 0; } if (++struck > 5) return; // a shotgun or a frag is one sound, not twenty
+      if (e.quiet) { if (e.target < 999) this.play(e.surface === 'wood' || e.surface === 'canvas' || e.surface === 'straw' ? 'steel_in' : surfaces[e.surface].hard || e.surface === 'grating' ? 'steel_off' : 'step_dirt', { at: e.pos, gain: 0.8, ref: 5, send: 0.05 }); return; }
+      if (!e.exit && !(e.surface === 'metal' && e.target >= 0) && e.surface !== 'glass') this.play(hitOf[e.surface], { at: e.pos, gain: 0.5 + e.energy * 0.6, ref: 9, send: 0.12 }); });
     on('ricochet', (e) => this.play('ricochet', { at: e.pos, gain: 0.9, ref: 14, send: 0.25 }));
     on('hit', (e) => {
       if (e.kind === 'gong' || e.kind === 'popper') this.play('gong', { at: e.pos, gain: 1, ref: e.kind === 'gong' ? 42 : 16, rate: e.kind === 'popper' ? 1.7 : 0.5 / (level.file.targets[e.target]?.size ?? 0.5) * 0.35 + 0.72, send: 0.2 });
@@ -171,7 +187,7 @@ export class AudioEngine {
     on('whizz', (e) => this.play('crack', { at: e.pos, gain: 0.95, ref: 9, send: 0.12 }));
     on('guardStep', (e) => this.play(`step_${stepOf[e.surface] ?? (e.surface as StepSurface)}`, { at: e.pos, gain: e.run ? 1.05 : 0.7, ref: 5, rate: 0.94, send: 0.05 }));
     on('radio', (e) => { const n = e.phase === 'start' ? 'squelch' : e.phase === 'sent' ? 'squelch_end' : 'static'; this.play(n, { at: e.pos, ref: 3, gain: 0.9 }); if (sim.hasRadio && far(e.pos) > 9) this.play(n, { bus: 'self', gain: 0.4 }); });
-    on('guardDown', (e) => { if (e.how === 'knife') this.play('knife', { bus: 'self' }); this.play('fall', { at: e.pos, gain: e.how === 'knife' ? 0.5 : 0.95, ref: 6, delay: 0.12, send: 0.06 }); });
+    on('guardDown', (e) => { if (e.how === 'knife') { if (far(e.pos) < 2.6) this.play('knife', { bus: 'self' }); else this.play('steel_in', { at: e.pos, ref: 5, gain: 0.7, rate: 0.8 }); } this.play('fall', { at: e.pos, gain: e.how === 'knife' ? 0.5 : 0.95, ref: 6, delay: 0.12, send: 0.06 }); });
     on('lamp', (e) => this.play('glass', { at: e.pos, ref: 10, rate: 1.2, send: 0.12 }));
     on('take', () => { this.play('mag_out', { bus: 'self' }); this.play('cloth', { bus: 'self', delay: 0.15 }); });
     on('drag', (e) => this.play('cloth', { bus: 'self', gain: 0.8, rate: e.on ? 0.8 : 1 })); this.pull = () => (sim.body ? Math.hypot(sim.player.vel.x, sim.player.vel.z) : 0);
@@ -193,7 +209,7 @@ export class AudioEngine {
       const b = level.file.mission!.bounds, sky = { x: (b[0] + b[2]) / 2 + 220, y: 900, z: (b[1] + b[3]) / 2 - 700 }; this.sources.push({ clip: 'loop_drone', at: sky, gain: 0.17, ref: 2000, on: () => m.radar, fade: 14, high: true, t: 0 });
       let map = false; on('aim', () => { if (sim.player.reading !== map) { map = sim.player.reading; this.play(m.terminal ? 'beep' : 'paper', { bus: 'self', gain: 0.8 }); } });
     }
-    this.casing = (p, s, w) => { const soft = s === 'snow' || s === 'grass' || s === 'earth' || s === 'dirt'; this.play(soft ? 'brass_soft' : 'brass_hard', { at: p, ref: 2.4, rate: { sable: 1.25, volk: 1, shepherd: 0.86, longinus: 0.7 }[w], gain: 0.9 }); };
+    this.casing = (p, s, w) => { const soft = s === 'snow' || s === 'grass' || s === 'earth' || s === 'dirt'; this.play(soft ? 'brass_soft' : 'brass_hard', { at: p, ref: 2.4, rate: { sable: 1.25, brandt: 1.12, kestrel: 1.3, halberd: 1.04, volk: 1, shepherd: 0.86, longinus: 0.7, mora: 0.52, blade: 1, thrown: 1 }[w], gain: 0.9 }); };
   }
   casing: (p: V3, s: Surface, w: WeaponId) => void = () => undefined;
   drop: (p: V3, s: Surface, hard: number, what: 'rifle' | 'helmet') => void = () => undefined;

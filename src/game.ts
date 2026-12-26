@@ -7,6 +7,7 @@ import { Governor, Limiter, startLevel } from './core/quality';
 import { loadSettings } from './core/settings';
 import { StateMachine } from './core/state';
 import { loadAssets } from './render/assets';
+import { armsIn } from './sim/weapons';
 import { View } from './render/view';
 import type { Nav } from './ai/nav';
 import { initPhysics } from './sim/physics';
@@ -58,7 +59,7 @@ export class Game {
     if (!hasWebGL2()) { this.ui.stop('This browser cannot draw the game', 'It needs WebGL 2. Update your browser, or turn on hardware acceleration in its settings.'); return; }
     this.ui.progress(0.05, 'Preparing the valley');
     await document.fonts?.load('600 40px "Saira Condensed"').catch(() => undefined);
-    const ground = this.place.nav, [assets, walk] = await Promise.all([loadAssets((f) => this.ui.progress(0.05 + 0.3 * f, 'Loading the valley'), this.grade === 'low', (this.place.raw as { season?: string }).season === 'summer', !!(this.place.raw as { village?: boolean }).village), ground ? bytes(ground) : null, ground ? initNav() : null, initPhysics()]);
+    const ground = this.place.nav, [assets, walk] = await Promise.all([loadAssets((f) => this.ui.progress(0.05 + 0.3 * f, 'Loading the valley'), this.grade === 'low', (this.place.raw as { season?: string }).season === 'summer', !!(this.place.raw as { village?: boolean }).village, armsIn(this.place.raw as Parameters<typeof armsIn>[0])), ground ? bytes(ground) : null, ground ? initNav() : null, initPhysics()]);
     this.ui.progress(0.36, 'Building the place'); await pause(0);
     this.level = buildLevel(this.place.raw, Number(asked.get('seed')) || (import.meta.env.DEV ? 1 : Date.now() % 1e6), walk ? (solid, file): Nav => {
       if (import.meta.env.DEV && stampOf(walk) !== fingerprint(solid, file)) { console.warn(`${file.name}: the walkable ground is out of date. Run npm run nav`); return bakeNav(solid, file); }
@@ -86,7 +87,7 @@ export class Game {
     this.canvas.addEventListener('webglcontextrestored', () => void this.view.restore().then(() => { this.lost = false; this.ui.pauseReason('Paused', 'The graphics are back.'); }));
 
     bus.on('shot', (e) => {
-      view.gunPoint('muzzle', this.p); const big = e.weapon === 'longinus' ? 1.5 : e.weapon === 'shepherd' ? 1.2 : e.weapon === 'volk' ? 0.8 : 0.4;
+      view.gunPoint('muzzle', this.p); const big = { longinus: 1.5, mora: 1.4, shepherd: 1.2, brandt: 0.75, volk: 0.8, halberd: 0.75, kestrel: 0.5, sable: 0.4, blade: 0, thrown: 0 }[e.weapon];
       view.effects.muzzle(this.p, e.dir, e.suppressed, big);
       if (e.weapon === 'longinus' && this.level.sim.player.stance === 'prone') for (let i = 0; i < 4; i++) view.effects.step({ x: this.p.x, y: this.level.sim.player.pos.y + 0.05, z: this.p.z }, this.level.sim.player.surface);
     });
@@ -95,6 +96,8 @@ export class Game {
       if (e.weapon === 'longinus' || e.weapon === 'shepherd') this.v.multiplyScalar(0.78);
       const pv = this.level.sim.player.vel; this.v.x += pv.x; this.v.z += pv.z; view.effects.casing(e.weapon, this.p, this.v);
     });
+    bus.on('grenade', (e) => { if (e.phase === 'bang') view.effects.bang(e); });
+    bus.on('stunned', (e) => { this.ui.hud.stun(e.amount, e.white); view.shock(e.white ? e.amount * 0.4 : e.amount); });
     bus.on('impact', (e) => view.effects.impact(e));
     bus.on('ricochet', (e) => view.effects.spark(e.pos, e.dir, 8));
     bus.on('break', (e) => { view.effects.shatter(e.pos, e.dir, this.level.sim.targets.list[e.target]?.kind === 'pane'); view.effects.forget(e.target); });

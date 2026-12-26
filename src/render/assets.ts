@@ -2,6 +2,7 @@ import { CompressedCubeTexture, Group, HalfFloatType, LinearFilter, LinearMipmap
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'meshoptimizer/decoder';
 import type { WeaponId } from '../sim/world';
+import { weapons } from '../sim/weapons';
 import { Pictures } from './pictures';
 import { readySimplifier } from './reach';
 
@@ -16,7 +17,7 @@ export interface Assets {
   scans: Record<Scan, Maps>; summer: boolean;
   /** Broadleaf trees and the plants under them. Null in winter. */
   green: { trees: Map<string, Group>; plants: Map<string, Mesh>; leaf: Texture; wood: Texture; plant: Texture; far: Texture; far_n: Texture } | null;
-  guns: Record<WeaponId, Group>; far: Map<string, Mesh>; hand: Mesh[]; sleeve: Mesh; yusuf: Group; soldier: Group; nature: Map<string, Mesh>; /** Pieces of huts, truck and yard things by name. */ kit: Map<string, Object3D>; targets: Map<string, Object3D>; firs: Map<string, Group>;
+  /** Only the weapons this mission holds. */ guns: Partial<Record<WeaponId, Group>>; grenades: Map<string, Mesh>; far: Map<string, Mesh>; hand: Mesh[]; sleeve: Mesh; yusuf: Group; soldier: Group; nature: Map<string, Mesh>; /** Pieces of huts, truck and yard things by name. */ kit: Map<string, Object3D>; targets: Map<string, Object3D>; firs: Map<string, Group>;
   tree: Record<'young_leaf' | 'young_leaf_n' | 'young_wood' | 'young_wood_n' | 'tall_leaf' | 'tall_leaf_n' | 'tall_wood' | 'tall_wood_n' | 'far' | 'far_n', Texture>;
   sky: Texture; environment: Texture; mountain: { normal: Texture; mask: Texture; heights: Uint16Array };
   pictures: Pictures;
@@ -34,7 +35,7 @@ function skyLight(v: Uint16Array): Texture {
 }
 
 /** Everything the eye needs, with a progress count. A file that fails is tried once more, then named in the error. */
-export async function loadAssets(progress: (f: number) => void, small = false, summer = false, village = false): Promise<Assets> {
+export async function loadAssets(progress: (f: number) => void, small = false, summer = false, village = false, arms: readonly WeaponId[] = Object.keys(weapons) as WeaponId[]): Promise<Assets> {
   let done = 0, total = 0;
   const track = <T>(label: string, make: () => Promise<T>): Promise<T> => {
     total++;
@@ -46,10 +47,10 @@ export async function loadAssets(progress: (f: number) => void, small = false, s
   const meshes = (g: Group): Map<string, Mesh> => { const m = new Map<string, Mesh>(); g.traverse((o) => { if (o instanceof Mesh) m.set(o.name, o); }); return m; };
   const treeNames = ['young_leaf', 'young_leaf_n', 'young_wood', 'young_wood_n', 'tall_leaf', 'tall_leaf_n', 'tall_wood', 'tall_wood_n', 'far', 'far_n'] as const;
   const without = new Set<Scan>([...(summer ? ['snow'] as const : ['meadow', 'litter'] as const), ...(village ? [] : ['stone', 'brick', 'tin'] as const)]);
-  const [scanList, gunList, far, hands, yusuf, soldier, nature, targets, kit, firs, treeList, sky, environment, normal, mask, heights] = await Promise.all([
+  const [scanList, gunList, far, grenades, hands, yusuf, soldier, nature, targets, kit, firs, treeList, sky, environment, normal, mask, heights] = await Promise.all([
     Promise.all(surfaces.filter((s) => !without.has(s)).map(async (s) => { const [c, n, r] = await Promise.all([tex(`materials/${s}_c.webp`, true), tex(`materials/${s}_n.webp`, false), tex(`materials/${s}_r.webp`, false)]); return [s, { c, n, r }] as const; })),
-    Promise.all((['shepherd', 'sable', 'volk', 'longinus'] as const).map(async (g) => [g, await nodes(`guns/${g}.glb`)] as const)),
-    nodes('guns/far.glb'), nodes('people/hands.glb'), nodes('people/yusuf.glb'), nodes('people/soldier.glb'), nodes('props/nature.glb'), nodes('props/targets.glb'), nodes('props/outpost.glb'), nodes('trees/firs.glb'),
+    Promise.all(arms.map(async (g) => [g, await nodes(`guns/${g}.glb`)] as const)),
+    nodes('guns/far.glb'), nodes('guns/grenades.glb'), nodes('people/hands.glb'), nodes('people/yusuf.glb'), nodes('people/soldier.glb'), nodes('props/nature.glb'), nodes('props/targets.glb'), nodes('props/outpost.glb'), nodes('trees/firs.glb'),
     // glTF puts the texture origin at the top, so tree textures are not flipped
     Promise.all(treeNames.map(async (n) => [n, await tex(`trees/${n}.webp`, !n.endsWith('_n'), !n.startsWith('far'), false)] as const)),
     tex('landscape/sky.webp', false, true), track('landscape/environment.bin', async () => { const r = await fetch(url('landscape/environment.bin')); if (!r.ok) throw new Error(String(r.status)); return skyLight(new Uint16Array(await r.arrayBuffer())); }),
@@ -64,7 +65,7 @@ export async function loadAssets(progress: (f: number) => void, small = false, s
   const byName = (g: Group): Map<string, Group> => new Map(g.children.map((c) => [c.name, c as Group]));
   const scans = Object.fromEntries(scanList) as Assets['scans']; if (summer) scans.snow = scans.meadow;
   return {
-    scans, summer, green: green && { trees: byName(green[0]), plants: meshes(green[1]), leaf: green[2], wood: green[3], plant: green[4], far: green[5], far_n: green[6] }, guns: Object.fromEntries(gunList) as Assets['guns'], hand: hands.getObjectByName('hand')!.children.filter((c): c is Mesh => c instanceof Mesh), sleeve: hands.getObjectByName('sleeve') as Mesh, yusuf, soldier, far: meshes(far), nature: meshes(nature), targets: byName(targets), kit: byName(kit), firs: byName(firs),
+    scans, summer, green: green && { trees: byName(green[0]), plants: meshes(green[1]), leaf: green[2], wood: green[3], plant: green[4], far: green[5], far_n: green[6] }, guns: Object.fromEntries(gunList) as Assets['guns'], grenades: meshes(grenades), hand: hands.getObjectByName('hand')!.children.filter((c): c is Mesh => c instanceof Mesh), sleeve: hands.getObjectByName('sleeve') as Mesh, yusuf, soldier, far: meshes(far), nature: meshes(nature), targets: byName(targets), kit: byName(kit), firs: byName(firs),
     tree: Object.fromEntries(treeList) as Assets['tree'], sky, environment, mountain: { normal, mask, heights }, pictures,
   };
 }

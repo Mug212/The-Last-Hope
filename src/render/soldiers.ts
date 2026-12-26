@@ -28,6 +28,9 @@ const gripQ = hold('R', new Vector3(0, -0.287, -0.958), new Vector3(0, 0.958, -0
 const rifles: Partial<Record<WeaponId, Grips>> = {
   volk: { grip: new Vector3(0, -0.062, 0.028), gripQ, fore: new Vector3(0, 0.018, -0.3), foreQ, mag: new Vector3(0, -0.09, -0.16), muzzle: new Vector3(0, 0.042, -0.68), sight: 0.1055, eye: 0.17 },
   longinus: { grip: new Vector3(0, -0.066, 0.03), gripQ, fore: new Vector3(0, 0.01, -0.29), foreQ, mag: new Vector3(0, -0.07, -0.1), muzzle: new Vector3(0, 0.045, -0.81), sight: 0.1055, eye: 0.18 },
+  halberd: { grip: new Vector3(0, -0.064, 0.026), gripQ, fore: new Vector3(0, 0.018, -0.29), foreQ, mag: new Vector3(0, -0.1, -0.13), muzzle: new Vector3(0, 0.046, -0.555), sight: 0.1085, eye: 0.14 },
+  kestrel: { grip: new Vector3(0, -0.062, 0.026), gripQ, fore: new Vector3(0, 0.002, -0.165), foreQ, mag: new Vector3(0, -0.09, -0.1), muzzle: new Vector3(0, 0.047, -0.266), sight: 0.0985, eye: 0.17 },
+  mora: { grip: new Vector3(0, -0.05, 0.045), gripQ, fore: new Vector3(0, 0.004, -0.3), foreQ, mag: new Vector3(0, -0.04, -0.07), muzzle: new Vector3(0, 0.05, -0.55), sight: 0.0714, eye: 0.2 },
 };
 const byBed = new Quaternion().setFromAxisAngle(X, 1.47), headOff = new Vector3(0, 0.113, -0.019), eyeOff = new Vector3(0.032, 0.05, -0.1), late = new Set<Num>(['hp', 'tp', 'ty', 'tr', 'hr', 'hy', 'level', 'face', 'nod', 'hz', 'hx']);
 const kneel: Stand[] = [{ x: -0.12, z: -0.28, yaw: 0.05, heel: 0 }, { x: 0.14, z: 0.34, yaw: -0.2, heel: 1.25 }];
@@ -215,7 +218,7 @@ export class Soldiers {
     const helmet = hat.geometry.clone(); helmet.deleteAttribute('skinIndex'); helmet.deleteAttribute('skinWeight'); helmet.translate(0, -1.72, 0.067);
     const shared: Shared = {
       guns: new Map([...a.far].map(([k, o]) => [k, o.geometry])), helmet, cigarette: new CylinderGeometry(0.004, 0.004, 0.07, 6), paper: new MeshBasicMaterial({ color: 0xd9d4c8 }),
-      gunMaterial: (id) => { let x = metal.get(id); if (!x) { let s: MeshStandardMaterial | undefined; a.guns[id].traverse((o) => { if (o instanceof Mesh) s ??= o.material as MeshStandardMaterial; }); x = dress(s!.clone(), { key: 'person' }); metal.set(id, x); } return x; },
+      gunMaterial: (id) => { let x = metal.get(id); if (!x) { let s: MeshStandardMaterial | undefined; a.guns[id]!.traverse((o) => { if (o instanceof Mesh) s ??= o.material as MeshStandardMaterial; }); x = dress(s!.clone(), { key: 'person' }); metal.set(id, x); } return x; },
       blanket: () => { const g = new PlaneGeometry(1.02, 1.5, 22, 30).rotateX(-Math.PI / 2), o = g.getAttribute('position'); for (let i = 0; i < o.count; i++) { const x = o.getX(i), z = o.getZ(i) - 0.17, tall = z > -0.1 ? lerp(0.34, 0.42, smooth(clamp((z + 0.1) / 0.35, 0, 1))) : lerp(0.34, 0.23, clamp((-0.1 - z) / 0.6, 0, 1)), k = Math.max(0, 1 - Math.pow(Math.abs(x) / 0.46, 3.2)); o.setXYZ(i, x * 0.92, 0.012 + tall * k + 0.014 * Math.sin(x * 23 + z * 9) * (0.4 + k) + 0.012 * Math.sin(z * 17 - x * 7), z); } g.computeVertexNormals(); return g; },
       wool: () => { const x = scanned(a.scans.wool, 0.4, { tint: 0x8d8a78 }); x.side = 2; return x; },
     };

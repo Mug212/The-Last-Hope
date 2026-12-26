@@ -11,7 +11,7 @@ import type { TargetsView } from './targetsView';
 import { decalTexture, type DecalKind } from './textures';
 
 const rnd = (a: number, b: number): number => a + (b - a) * Math.random();
-const Z = new Vector3(0, 0, 1);
+const Z = new Vector3(0, 0, 1), UP3 = { x: 0, y: 1, z: 0 };
 
 /** GPU-animated puffs. A spawn writes one slot of a ring buffer; nothing runs per frame on the CPU. */
 class Puffs {
@@ -105,9 +105,10 @@ export class Effects {
     for (const d of Object.values(this.decals)) scene.add(d.mesh);
     scene.add(this.dust.points, this.sparks.points, this.flash);
     const brass = new MeshStandardMaterial({ color: 0xc99a4a, metalness: 0.85, roughness: 0.35 });
+    const hull = new MeshStandardMaterial({ color: 0x7d1a14, roughness: 0.5 });
     const casing = (r: number, l: number): BufferGeometry => new CylinderGeometry(r * 0.94, r, l, 8);
-    const sizes: Record<WeaponId, [number, number]> = { sable: [0.0055, 0.02], volk: [0.0058, 0.044], shepherd: [0.0064, 0.058], longinus: [0.0078, 0.075] };
-    for (const [id, [r, l]] of Object.entries(sizes) as [WeaponId, [number, number]][]) this.casings.set(id, this.loose(casing(r, l), brass, 40, r));
+    const sizes: Partial<Record<WeaponId, [number, number]>> = { brandt: [0.0062, 0.023], kestrel: [0.0052, 0.019], halberd: [0.0052, 0.044], mora: [0.0104, 0.062], sable: [0.0055, 0.02], volk: [0.0058, 0.044], shepherd: [0.0064, 0.058], longinus: [0.0078, 0.075] };
+    for (const [id, [r, l]] of Object.entries(sizes) as [WeaponId, [number, number]][]) this.casings.set(id, this.loose(casing(r, l), id === 'mora' ? hull : brass, 40, r));
     this.chunks = this.loose(new BoxGeometry(1, 0.6, 0.8), new MeshLambertMaterial(), 90, 0.012);
     for (let i = 0; i < 90; i++) this.chunks.mesh.setColorAt(i, this.c.set(0xffffff));
 
@@ -176,7 +177,7 @@ export class Effects {
   }
 
   casing(id: WeaponId, p: Vector3, v: Vector3): void {
-    const s = this.casings.get(id)!, o = s.items[s.i]!; s.i = (s.i + 1) % s.items.length;
+    const s = this.casings.get(id); if (!s) return; const o = s.items[s.i]!; s.i = (s.i + 1) % s.items.length;
     o.live = true; o.rest = false; o.age = 0; o.bounced = 0; o.life = 90;
     o.p.copy(p); o.v.copy(v); o.w.set(rnd(-22, 22), rnd(-8, 8), rnd(-22, 22)); o.q.random();
   }
@@ -205,6 +206,17 @@ export class Effects {
       const s = rnd(1, 7) * strength;
       this.dust.spawn(p, dir.x * s + rnd(-0.4, 0.4), dir.y * s + rnd(0, 0.5), dir.z * s + rnd(-0.4, 0.4), -0.25, this.now, rnd(0.5, 1.5), 0.04, rnd(0.25, 0.55) * strength, this.c, suppressed ? 0.1 : 0.2);
     }
+  }
+
+  /** A frag throws earth and a short light. A flash is mostly light. */
+  bang(e: SimEvents['grenade']): void {
+    const p = e.pos, white = e.kind === 'flash'; if (e.kind === 'smoke') return;
+    this.flash.position.set(p.x, p.y + 0.4, p.z); this.flash.intensity = white ? 900 : 520; this.flashLeft = white ? 0.11 : 0.09;
+    this.spark(p, UP3, white ? 26 : 44); this.c.set(white ? 0xe6e8ea : look[e.surface].dust);
+    for (let i = 0; i < (white ? 14 : 46); i++) { const a = rnd(0, 6.28), s = rnd(1.5, white ? 6 : 13); this.dust.spawn(p, Math.cos(a) * s, rnd(0.5, white ? 4 : 13), Math.sin(a) * s, white ? 0 : 4, this.now, rnd(0.9, 2.6), 0.3, rnd(1.1, 2.7), this.c, rnd(0.35, 0.7)); }
+    if (white) return;
+    this.c.set(0x35302b); for (let i = 0; i < 16; i++) this.dust.spawn(p, rnd(-2.4, 2.4), rnd(2, 8), rnd(-2.4, 2.4), -0.4, this.now, rnd(2, 4.2), 0.5, rnd(1.8, 3.4), this.c, 0.5);
+    for (let i = 0; i < 16; i++) this.chunk(p, UP3, look[e.surface].chunk ?? 0x4a443c, 1.6); this.decal('soft', { x: p.x, y: p.y - 0.12, z: p.z }, UP3, -1, 1.7);
   }
 
   /** Warm breath in cold air. */
@@ -274,7 +286,7 @@ export class Effects {
   /** The faint wake a round leaves in cold air. Clear through a scope, barely there without one. */
   private drawTraces(dt: number): void {
     for (const b of this.bullets.pool) {
-      if (!b.active) continue;
+      if (!b.active || b.steel) continue;
       let t = this.trails.find((x) => x.id === b.id);
       if (!t) { t = this.trails.reduce((a, c) => (c.age > a.age ? c : a)); t.id = b.id; t.n = 0; }
       t.age = 0;

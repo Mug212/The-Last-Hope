@@ -77,14 +77,14 @@ for k,(w,y) in enumerate(((1.8,0),(1.3,.36))): box(-28.4,y,-6.4,w,.36,4.4,'wood'
 cyl(2.2,0,4.6,.6,.86,'metal','fire barrel'); box(4.1,0,5.4,1.5,.42,.4,'wood',r=-60,note='bench'); box(.7,0,6.4,1.5,.42,.4,'wood',r=30,note='bench')
 box(7.8,0,-3.6,1.7,.72,.9,'metal',note='generator'); box(7.8,.72,-3.6,.5,.3,.4,'metal')
 for x,z in ((-5,21),(9.8,-5.2),(-8.4,-6.6)): box(x,0,z,.16,4.2,.16,'wood',note='lamp post'); box(x,4.06,z+.35,.08,.08,.8,'metal')
-g=lambda id,name,nerve,helmet,route,weapon='volk': {'id':id,'name':name,'weapon':weapon,'nerve':nerve,'radio':True,'helmet':helmet,'route':route}
+g=lambda id,name,nerve,helmet,route,weapon='volk',carries=None: {'id':id,'name':name,'weapon':weapon,'nerve':nerve,'radio':True,'helmet':helmet,**({'carries':carries} if carries else {}),'route':route}
 s=lambda x,z,wait,do='walk',yaw=None,y=.02: {'p':[x,y,z],'wait':wait,'do':do,**({'yaw':yaw} if yaw is not None else {})}
 guards=[
- g('walker','Varro',.6,True,[s(0,19,6,'look',180),s(-13,19.6,0),s(-29.6,16.2,5,'look',90),s(-30,0,0),s(-30,-14,4,'look',90),s(-22,-19.6,0),s(-4,-19.8,6,'smoke',0),s(8,-19.6,0),s(24,-18.6,4,'look',-45),s(29.4,-8,0),s(29.6,12,5,'look',-90),s(24,19.8,0),s(12,19.4,0)]),
- g('inner','Kessel',.8,True,[s(1.2,3.4,34,'talk',-140),s(9.2,.4,0),s(9.4,-10.2,7,'look',-90),s(3,-9,0),s(-7.4,-8.0,5,'lean',180),s(-6,2,0)]),
- g('fire','Dorn',.25,False,[s(3.1,3.5,40,'warm',135),s(-9,3.4,0),s(-19.9,5.0,45,'repair',90),s(-10,6,0)]),
- g('tower','Ilvar',.9,True,[s(TX-.6,TZ-.6,16,'look',35,TH+.02),s(TX+.4,TZ+.7,14,'look',200,TH+.02),s(TX-.7,TZ+.5,16,'look',115,TH+.02)]),
- g('sleeper','Maro',.4,False,[{**s(-14.3,-13.6,999,'sleep',180,.07),'bed':[-13.2,.64,-15.6]}]),
+ g('walker','Varro',.6,True,[s(0,19,6,'look',180),s(-13,19.6,0),s(-29.6,16.2,5,'look',90),s(-30,0,0),s(-30,-14,4,'look',90),s(-22,-19.6,0),s(-4,-19.8,6,'smoke',0),s(8,-19.6,0),s(24,-18.6,4,'look',-45),s(29.4,-8,0),s(29.6,12,5,'look',-90),s(24,19.8,0),s(12,19.4,0)],carries='smoke'),
+ g('inner','Kessel',.8,True,[s(1.2,3.4,34,'talk',-140),s(9.2,.4,0),s(9.4,-10.2,7,'look',-90),s(3,-9,0),s(-7.4,-8.0,5,'lean',180),s(-6,2,0)],'kestrel','flash'),
+ g('fire','Dorn',.25,False,[s(3.1,3.5,40,'warm',135),s(-9,3.4,0),s(-19.9,5.0,45,'repair',90),s(-10,6,0)],'mora'),
+ g('tower','Ilvar',.9,True,[s(TX-.6,TZ-.6,16,'look',35,TH+.02),s(TX+.4,TZ+.7,14,'look',200,TH+.02),s(TX-.7,TZ+.5,16,'look',115,TH+.02)],'halberd'),
+ g('sleeper','Maro',.4,False,[{**s(-14.3,-13.6,999,'sleep',180,.07),'bed':[-13.2,.64,-15.6]}],carries='frag'),
 ]
 chatter=[["How long since you slept in a bed?","A real one? Before the snow.","They said four weeks.","They say that every four weeks."],
  ["My boy wrote. He can count to a hundred now.","Write back.","And say what? That I guard a road nobody uses?"],
@@ -149,7 +149,7 @@ L={'name':'outpost','season':'summer','village':True,'title':'The outpost','lead
  'lamps':[{'p':[-5,3.95,21.7],'range':11},{'p':[9.8,3.95,-4.5],'range':11},{'p':[-8.4,3.95,-5.9],'range':11},{'p':[-14.5,2.5,-12.6],'range':8},{'p':[14.5,2.5,-12],'range':8},{'p':[2.2,1.0,4.6],'range':9,'fire':True}],
  'pines':[{'x':[-120,-37],'z':[-110,140],'n':1500,'leafy':.22,'thick':True},{'x':[37,120],'z':[-110,44],'n':950,'leafy':.22,'thick':True},{'x':[-37,37],'z':[-120,-27],'n':620,'leafy':.2,'thick':True},{'x':[-37,-9],'z':[30,72],'n':110,'leafy':.45},{'x':[9,37],'z':[27,48],'n':60,'leafy':.5},{'x':[6,84],'z':[44,122],'n':70,'leafy':.95},{'x':[82,140],'z':[44,140],'n':420,'leafy':.35,'thick':True},{'x':[-37,82],'z':[118,150],'n':330,'leafy':.4,'thick':True},{'x':[-250,-150],'z':[-250,250],'n':1100,'leafy':.12,'thick':True},{'x':[150,250],'z':[-250,250],'n':1100,'leafy':.12,'thick':True},{'x':[-150,150],'z':[-250,-150],'n':700,'leafy':.12,'thick':True},{'x':[-150,150],'z':[150,250],'n':700,'leafy':.12,'thick':True},{'x':[-400,400],'z':[-400,400],'n':3600,'leafy':.08,'thick':True}],
  'zones':[{'a':'room','min':[-20,-1,-17],'max':[-9,3,-9.5]},{'a':'room','min':[11,-1,-15],'max':[18,3,-9]},{'a':'forest','min':[-150,-20,28],'max':[150,40,150]},{'a':'forest','min':[-150,-20,-150],'max':[-36,40,28]},{'a':'forest','min':[36,-20,-150],'max':[150,40,28]}],
- 'covers':covers,'kit':{'shepherd':10,'sable':2},'guards':guards,'alarms':[[10.86,1.35,-9.3]],
+ 'covers':covers,'kit':{'shepherd':10,'sable':2,'thrown':2,'smoke':1},'guards':guards,'alarms':[[10.86,1.35,-9.3]],
  'hides':[{'id':'logs','p':[-29.9,.02,-6.4],'label':'Hide him behind the logs'},{'id':'pile','p':[26.4,.02,18.4],'label':'Hide him behind the logs'},{'id':'truck','p':[-26.4,.02,10.4],'label':'Hide him behind the truck'},{'id':'hut','p':[19.4,.02,-13.2],'label':'Hide him behind the hut'}],
  'chatter':chatter}
 json.dump(L,open(sys.argv[1],'w',encoding='utf8',newline='\n'),separators=(',',':'),ensure_ascii=False); print(len(S),'solids',len(M),'models')

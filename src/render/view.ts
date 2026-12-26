@@ -10,6 +10,7 @@ import { flight, zeroAngle } from '../sim/ballistics';
 import { clamp, damp, DEG, lerp, smooth, v3 } from '../sim/math';
 import type { Surface } from '../sim/surfaces';
 import { weapons } from '../sim/weapons';
+import { ThrownView } from './thrown';
 import { newHit } from '../sim/world';
 import type { BuiltLevel } from '../world/level';
 import type { Assets, Scan } from './assets';
@@ -82,7 +83,7 @@ export class View {
     this.targets = new TargetsView(this.scene, level.sim.targets, assets);
     this.effects = new Effects(this.scene, level.sim.world, level.sim.bullets, this.targets);
     this.lamps = new LampLights(this.scene, level.sim.lights.lamps, this.effects, (q) => this.insideOf(q) > 0, grade === 'low' ? 1 : undefined, this.night); this.prints = new Prints(this.scene, level.sim.tracks, () => level.sim.player.yaw); this.soldiers = new Soldiers(this.scene, level.sim, assets, this.effects);
-    this.model = new ViewModel(level.sim, assets); if (this.night) this.model.atNight();
+    this.thrown = new ThrownView(this.scene, level.sim, assets, this.night ? 0.16 : 1); this.model = new ViewModel(level.sim, assets); if (this.night) this.model.atNight();
     const m = level.sim.mission; if (m) this.machines = new Machines(this.scene, level, m, assets, this.fence, this.reach);
     if (this.night) {
       this.effects.shade(0.16); this.lampMap = new LampMap(level.sim.lights, level.sim.world); const at = (x: number, z: number): void => this.lampMap!.stir(x, z);
@@ -203,6 +204,9 @@ export class View {
     if (!lines.length) text('Nothing yet.', 34, 374, 28, '#a9b1b5');
     tex.needsUpdate = true;
   }
+  private thrown!: ThrownView; private jolt = 0;
+  /** The ground jumps: a blast close by, 0 to 1. */
+  shock(k: number): void { this.jolt = Math.min(1.2, Math.max(this.jolt, k)); }
   note(line: string): void { const b = this.board; if (!b) return; b.lines.push(line); if (b.lines.length > 12) b.lines.shift(); this.drawBoard(); }
 
   private insideOf(q: { x: number; y: number; z: number }): number { return (this.level.file.covers ?? []).some((c) => c.sky < 0.3 && q.x > c.min[0] && q.x < c.max[0] && q.y > c.min[1] && q.y < c.max[1] && q.z > c.min[2] && q.z < c.max[2]) ? 1 : 0; }
@@ -237,6 +241,7 @@ export class View {
     this.shakeY = glass ? damp(this.shakeY, sim.scout.shakeYaw, 30, dt) : 0; this.shakeP = glass ? damp(this.shakeP, sim.scout.shakePitch, 30, dt) : 0; ry += this.shakeY; rx += this.shakeP;
     rx += nod * kn + air * 0.0045; if (real && !glass && !inScope) cam.fov = this.fov = zoomFov + fast * 3.2 * kn;
     cam.rotation.set(rx, ry, -off * 13 * DEG * 0.7 + tilt * kn + lerp(o.kickRoll, v.kickRoll, alpha) * 0.12, 'YXZ');
+    if (this.jolt > 0.001) { this.jolt *= Math.exp(-dt * 4.2); const j = this.jolt * this.settings.bob, t = this.time; cam.rotation.x += Math.sin(t * 61) * 0.02 * j; cam.rotation.y += Math.sin(t * 47 + 1) * 0.018 * j; cam.rotation.z += Math.sin(t * 38 + 2) * 0.03 * j; }
     cam.position.copy(this.eye);
 
     const third = smooth(lerp(p.prevThird, p.third, alpha));
@@ -256,7 +261,7 @@ export class View {
     if (this.film) { cam.position.set(this.film.p[0]!, this.film.p[1]!, this.film.p[2]!); cam.lookAt(this.film.look[0]!, this.film.look[1]!, this.film.look[2]!); cam.fov = this.fov = this.film.fov; }
     cam.updateProjectionMatrix(); cam.updateMatrixWorld();
 
-    this.effects.camera.copy(cam.position); this.figure.update(p, alpha, dt); const zoom = Math.max(1, Math.tan((this.baseFov() * DEG) / 2) / Math.tan((cam.fov * DEG) / 2)); this.soldiers.update(alpha, dt, zoom); this.reach.update(cam.position, zoom); this.lamps.update(cam.position, this.time, dt); this.prints.update(); this.machines?.update(alpha, dt, cam.position); this.lampMap?.update();
+    this.effects.camera.copy(cam.position); this.figure.update(p, alpha, dt); const zoom = Math.max(1, Math.tan((this.baseFov() * DEG) / 2) / Math.tan((cam.fov * DEG) / 2)); this.soldiers.update(alpha, dt, zoom); this.thrown.update(alpha, cam.position); this.reach.update(cam.position, zoom); this.lamps.update(cam.position, this.time, dt); this.prints.update(); this.machines?.update(alpha, dt, cam.position); this.lampMap?.update();
     if (this.endT >= 0) { this.endT += dt; if (this.film) this.film.p = [this.home.p[0]!, this.home.p[1]! - 9 * Math.pow(1 - Math.min(1, this.endT / 16), 2), this.home.p[2]!]; } for (const h of this.homes) h.g.on = this.endT > h.t ? this.lampLit : this.lampOut;
     this.targets.update(alpha);
     this.effects.update(dt, this.renderer.domElement.height, this.fov * DEG);
@@ -325,10 +330,10 @@ export class View {
     const p = this.level.sim.player.pos;
     this.effects.warm(v3(p.x, p.y - 3, p.z));
     this.update(1, 0.001, 0, 0); this.model.scene.visible = true;
-    this.model.scene.traverse((o) => { o.visible = true; });
+    this.model.scene.traverse((o) => { o.visible = true; }); this.thrown.warm(true);
     this.figure.root.visible = true; this.figure.root.position.set(p.x, p.y, p.z); // his shadow has a shader of its own
     await this.renderer.compileAsync(this.scene, this.camera); await this.renderer.compileAsync(this.model.scene, this.model.camera);
     this.renderer.render(this.scene, this.camera); this.renderer.render(this.model.scene, this.model.camera);
-    this.model.hideUnused(); this.figure.root.visible = false; this.assets.pictures.release(this.renderer);
+    this.model.hideUnused(); this.thrown.warm(false); this.figure.root.visible = false; this.assets.pictures.release(this.renderer);
   }
 }

@@ -16,7 +16,7 @@ export class Rig {
   readonly cmd: Command = newCommand();
   readonly log: { type: string; tick: number; p: Record<string, unknown> }[] = [];
   constructor(readonly level: BuiltLevel) {
-    const types: (keyof SimEvents)[] = ['shot', 'dry', 'bolt', 'reload', 'casing', 'impact', 'ricochet', 'hit', 'break', 'step', 'land', 'traverse', 'hurt', 'died', 'heal', 'breath', 'use', 'noise', 'mode', 'guard', 'say', 'radio', 'guardShot', 'guardDown', 'alarm', 'helmet', 'lamp', 'shame', 'whizz', 'drag', 'take'];
+    const types: (keyof SimEvents)[] = ['shot', 'dry', 'bolt', 'reload', 'casing', 'impact', 'ricochet', 'hit', 'break', 'step', 'land', 'traverse', 'hurt', 'died', 'heal', 'breath', 'use', 'noise', 'mode', 'guard', 'say', 'radio', 'guardShot', 'guardDown', 'swing', 'knife', 'grenade', 'stunned', 'take', 'alarm', 'helmet', 'lamp', 'shame', 'whizz', 'drag', 'take'];
     for (const t of types) level.sim.bus.on(t, (p) => this.log.push({ type: t, tick: level.sim.tick, p: p as unknown as Record<string, unknown> }));
     this.run(5);
   }

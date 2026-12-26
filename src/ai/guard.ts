@@ -2,7 +2,7 @@ import { tuning } from '../config/tuning';
 import { approach, clamp, copy, set, v3, type V3 } from '../sim/math';
 import { newVolume, type HitVolume, type HitVolumes } from '../sim/volumes';
 import { weapons } from '../sim/weapons';
-import { GUARD, type GuardState, type WeaponId } from '../sim/world';
+import { GUARD, type GrenadeKind, type GuardState, type WeaponId } from '../sim/world';
 
 export type Job = 'walk' | 'look' | 'smoke' | 'warm' | 'lean' | 'talk' | 'sleep' | 'repair';
 /** `bed` is where he lies while he sleeps; he gets up to `p`. */
@@ -11,6 +11,8 @@ export interface GuardSpec {
   id: string; name: string; weapon: WeaponId; route: Step[];
   /** 0 gives up easily when alone and hurt, 1 never does. */
   nerve: number; radio: boolean; helmet: boolean;
+  /** A grenade in his pouch, for whoever searches him. */
+  carries?: GrenadeKind;
   /** `operator` watches the camera screens, `technician` mends the power, `driver` comes with the truck, `post` never leaves his place for an errand. */
   role?: 'operator' | 'technician' | 'driver' | 'post';
 }
@@ -54,6 +56,8 @@ export class Guard {
   owes = 0;
   // Afterwards
   armed = true; tied = false; freeT = 0; asleep = false; dressT = 0; searched = false; hidden = false; carried = false; missed = false;
+  /** Seconds of white light left in his eyes, and of running from a grenade. */
+  blind = 0; flee = 0;
   /** In the cab of the truck, which carries him. */
   aboard = false; duty: Duty | null = null;
   readonly volumes: { v: HitVolume; at: V3; crouch: V3 }[] = [];
@@ -84,7 +88,7 @@ export class Guard {
     this.detect = 0; this.sees = false; this.unseenT = 99; this.knownT = -1e9; this.heardN = 0; this.scared = false; this.trail = -1; this.mate = null;
     this.aim = this.burst = this.fireT = this.reload = this.suppressed = 0; this.mag = this.weapon.mag; this.cover = null; this.moveT = 0; this.runner = false; this.pressT = 0; this.call = null; this.owes = 0;
     this.lying = this.spec.route[0]!.do === 'sleep' && !!s.bed; this.riseT = this.lying ? 0 : 1; if (this.lying) { copy(this.pos, s.bed!); copy(this.prev, s.bed!); }
-    this.armed = true; this.tied = this.searched = this.hidden = this.carried = this.missed = false; this.freeT = this.dressT = 0; this.aboard = false; this.duty = null; this.asleep = s.do === 'sleep';
+    this.armed = true; this.tied = this.searched = this.hidden = this.carried = this.missed = false; this.freeT = this.dressT = this.blind = this.flee = 0; this.aboard = false; this.duty = null; this.asleep = s.do === 'sleep';
     for (const { v } of this.volumes) v.enabled = v.zone !== 'helmet' || this.helmet;
     this.place();
   }

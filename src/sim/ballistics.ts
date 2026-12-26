@@ -14,6 +14,8 @@ export interface Bullet {
   pos: V3; prev: V3; vel: V3; origin: V3;
   v0: number; drag: number; damage: number; pen: number;
   travelled: number; time: number; ricochets: number;
+  /** Thrown steel: it stays where it strikes, and nobody takes it for a shot. */
+  steel: boolean;
 }
 
 const acc = v3();
@@ -59,7 +61,7 @@ export function zeroAngle(w: WeaponDef): number {
   const key = `${w.id}|${w.muzzle}|${w.drag}|${w.zero}|${w.sightHeight}|${tuning.ballistics.gravity}`;
   const hit = zeroCache.get(key);
   if (hit !== undefined) return hit;
-  let lo = -0.02, hi = 0.06;
+  let lo = -0.02, hi = w.muzzle < 60 ? 0.4 : 0.06;
   for (let i = 0; i < 40; i++) {
     const mid = (lo + hi) / 2;
     if (flight(w, mid, w.zero, still).drop > 0) lo = mid; else hi = mid;
@@ -92,7 +94,7 @@ export class Bullets {
     for (let i = 0; i < size; i++) {
       this.pool.push({
         active: false, id: 0, weapon: 'sable', owner: PLAYER, pos: v3(), prev: v3(), vel: v3(), origin: v3(),
-        v0: 1, drag: 0, damage: 0, pen: 0, travelled: 0, time: 0, ricochets: 0,
+        v0: 1, drag: 0, damage: 0, pen: 0, travelled: 0, time: 0, ricochets: 0, steel: false,
       });
     }
   }
@@ -104,8 +106,24 @@ export class Bullets {
     copy(b.pos, origin); copy(b.prev, origin); copy(b.origin, origin);
     set(b.vel, dir.x * w.muzzle, dir.y * w.muzzle, dir.z * w.muzzle);
     b.v0 = w.muzzle; b.drag = w.drag; b.damage = w.damage; b.pen = w.pen;
-    b.travelled = 0; b.time = 0; b.ricochets = 0;
+    b.travelled = 0; b.time = 0; b.ricochets = 0; b.steel = w.action === 'throw';
   }
+  /** Where a thrown knife ended: in wood or earth, in a man, or on the floor after striking something hard. */
+  onStuck: ((pos: V3, dir: V3, hard: boolean, target: number) => void) | null = null;
+
+  /** One cut with a blade held in the hand. True when it met something hard. */
+  stab(w: WeaponDef, from: V3, dir: V3, reach: number): boolean {
+    this.owner = PLAYER; const b = this.blade; copy(b.pos, from); copy(b.prev, from); copy(b.origin, from); b.weapon = w.id; b.damage = w.damage; b.pen = w.pen; b.v0 = 1; set(b.vel, dir.x, dir.y, dir.z);
+    const met = this.world.cast(from.x, from.y, from.z, dir.x, dir.y, dir.z, reach, this.hit), vol = this.volumes.cast(from, dir, met ? this.hit.dist : reach, PLAYER);
+    if (vol) {
+      set(this.point, from.x + dir.x * vol.enter, from.y + dir.y * vol.enter, from.z + dir.z * vol.enter); this.volumes.normalAt(vol.volume, this.point, this.normal);
+      this.emitImpact(vol.volume.surface, dir, 0.12, false, vol.volume.owner, true); vol.volume.onHit?.(vol.volume, w.damage, b, this.point, dir); return false;
+    }
+    if (!met) return false;
+    set(this.point, from.x + dir.x * this.hit.dist, from.y + dir.y * this.hit.dist, from.z + dir.z * this.hit.dist); set(this.normal, this.hit.nx, this.hit.ny, this.hit.nz);
+    this.emitImpact(this.hit.surface, dir, 0.12, false, -1, true); return !!surfaces[this.hit.surface].hard;
+  }
+  private blade: Bullet = { active: true, id: 0, weapon: 'blade', owner: PLAYER, pos: v3(), prev: v3(), vel: v3(), origin: v3(), v0: 1, drag: 0, damage: 0, pen: 0, travelled: 0, time: 0, ricochets: 0, steel: true };
 
   step(dt: number): void {
     for (const b of this.pool) if (b.active) this.stepOne(b, dt);
@@ -133,7 +151,7 @@ export class Bullets {
     }
     b.time += dt;
     const speed = Math.sqrt(b.vel.x ** 2 + b.vel.y ** 2 + b.vel.z ** 2);
-    if (b.time > 6 || speed < 45 || full < 1e-6 || b.pos.y < -60) b.active = false;
+    if (b.time > 6 || speed < (b.steel ? 1 : 45) || full < 1e-6 || b.pos.y < -60) b.active = false;
   }
 
   private advance(b: Bullet, d: V3, by: number): void {
@@ -151,6 +169,7 @@ export class Bullets {
     copy(this.point, b.pos);
     const def = surfaces[h.surface];
     const energy = this.energy(b);
+    if (b.steel) { b.active = false; this.emitImpact(h.surface, d, 0.12, false, -1, true); this.onStuck?.(this.point, d, !!def.hard, -1); return 0; }
     const graze = Math.asin(clamp(-(d.x * h.nx + d.y * h.ny + d.z * h.nz), 0, 1));
     if (def.hard && b.ricochets < 1 && energy > 0.3 && graze < tuning.ballistics.ricochetDeg * DEG) {
       this.emitImpact(h.surface, d, energy * 0.6, false, -1);
@@ -173,8 +192,9 @@ export class Bullets {
     const energy = this.energy(b);
     copy(this.point, b.pos);
     this.volumes.normalAt(vol, this.point, this.normal);
-    this.emitImpact(vol.surface, d, energy, false, vol.owner);
-    vol.onHit?.(vol, damageAt(b.damage, speed, b.v0), b, this.point, d);
+    this.emitImpact(vol.surface, d, b.steel ? 0.12 : energy, false, vol.owner, b.steel);
+    vol.onHit?.(vol, b.steel ? b.damage : damageAt(b.damage, speed, b.v0), b, this.point, d);
+    if (b.steel) { b.active = false; this.onStuck?.(this.point, d, false, vol.owner); return 0; }
     if (vol.stopsPistol && b.pen < 0.6) { b.active = false; return 0; }
     return this.cross(b, d, vol.surface, vol.thickness ?? thickness, this.reach(b, vol.surface), vol.owner);
   }
@@ -216,8 +236,8 @@ export class Bullets {
     this.bus.emit('ricochet', { pos: { ...b.pos }, dir: { ...d } });
   }
 
-  private emitImpact(surface: keyof typeof surfaces, dir: V3, energy: number, exit: boolean, target: number): void {
-    this.bus.emit('impact', { pos: { ...this.point }, normal: { ...this.normal }, dir: { ...dir }, surface, energy, exit, target, owner: this.owner });
+  private emitImpact(surface: keyof typeof surfaces, dir: V3, energy: number, exit: boolean, target: number, quiet = false): void {
+    this.bus.emit('impact', { pos: { ...this.point }, normal: { ...this.normal }, dir: { ...dir }, surface, energy, exit, target, owner: this.owner, quiet });
   }
 
   clear(): void { for (const b of this.pool) b.active = false; }

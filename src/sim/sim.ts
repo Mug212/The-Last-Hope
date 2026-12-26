@@ -8,6 +8,7 @@ import { angle, yawTo, type Guard, type GuardSpec } from '../ai/guard';
 import type { Nav } from '../ai/nav';
 import { tuning } from '../config/tuning';
 import { Drone } from './drone';
+import { Grenades } from './grenades';
 import { Foliage, type Fir } from './foliage';
 import { Lights, type Daylight, type LampSpec, type Roof } from './lamps';
 import { clamp, copy, set, v3, type V3 } from './math';
@@ -18,7 +19,7 @@ import { guardTargets, Scout, type Target } from './scout';
 import { Targets, type TargetSpec } from './targets';
 import { Tracks } from './tracks';
 import { HitVolumes, newVolume, type HitVolume } from './volumes';
-import { PLAYER, type Command, type SimEvents, type StaticWorld } from './world';
+import { newHit, PLAYER, type Command, type GrenadeKind, type SimEvents, type StaticWorld, type WeaponId } from './world';
 
 const noNav: Nav = { path: () => null, snap: () => false, slide: (from, _, out) => { copy(out, from); } };
 
@@ -60,6 +61,9 @@ export class Sim {
   readonly mission: Mission | null;
   readonly scout: Scout;
   readonly drone: Drone;
+  readonly grenades: Grenades;
+  /** Thrown knives lying about, for him to pick up. `dir` is how they went in. */
+  readonly knives: { on: boolean; pos: V3; dir: V3; hard: boolean }[] = Array.from({ length: 8 }, () => ({ on: false, pos: v3(), dir: v3(), hard: false }));
   tick = 0;
   /** Nearest thing `F` would use, and progress 0..1 while held. */
   focus: UsePoint | null = null;
@@ -69,6 +73,20 @@ export class Sim {
   /** Why the run ended, when he did what he must never do. */
   ended: string | null = null;
   body: Guard | null = null;
+  /** A thrown knife came to rest. In a man or against stone it falls to the ground. */
+  private stuck(pos: V3, dir: V3, hard: boolean, target: number): void {
+    const k = this.knives.find((x) => !x.on) ?? this.knives[0]!; k.on = true; copy(k.pos, pos); copy(k.dir, dir); k.hard = hard || target >= 0;
+    if (k.hard && this.world.cast(pos.x - dir.x * 0.1, pos.y - dir.y * 0.1, pos.z - dir.z * 0.1, 0, -1, 0, 12, this.fall)) { set(k.pos, pos.x - dir.x * 0.12, pos.y - dir.y * 0.1 - this.fall.dist + 0.012, pos.z - dir.z * 0.12); }
+    this.bus.emit('knife', { phase: 'stuck', pos: { ...k.pos } });
+  }
+  private fall = newHit();
+  /** He takes his knives back as he passes. */
+  private collect(): void {
+    const p = this.player; if (p.dead || p.flying) return;
+    for (const k of this.knives) if (k.on && Math.hypot(k.pos.x - p.pos.x, k.pos.z - p.pos.z) < 1.15 && k.pos.y - p.pos.y > -0.6 && k.pos.y - p.pos.y < 2.2) { k.on = false; this.arms.guns.thrown.loose++; this.bus.emit('knife', { phase: 'taken', pos: { ...k.pos } }); }
+  }
+  /** Something taken from a table or a pouch. */
+  private gain(id: WeaponId | GrenadeKind): void { if (id === 'frag' || id === 'smoke' || id === 'flash') this.grenades.take(id); else this.arms.take(id); }
   private held = false; private pressT = 0;
   private boxes: { v: HitVolume; h: number; half: number }[] = [];
   private points: { knife: UsePoint; tie: UsePoint; body: UsePoint }[] = [];
@@ -88,9 +106,11 @@ export class Sim {
     const leaves = new Foliage(level.firs);
     this.guards = new Guards({ world, nav: nav ?? noNav, bus: this.bus, rng: this.rng, bullets: this.bullets, volumes: this.volumes, player: this.player, lights: this.lights, tracks: this.tracks, leaves }, level.guards, level.alarms);
     this.guards.talk = level.chatter;
-    this.mission = level.mission ? new Mission(level.mission, { bus: this.bus, physics, world, volumes: this.volumes, leaves, lights: this.lights, player: this.player, guards: this.guards, take: (id) => this.arms.take(id) }) : null;
+    this.mission = level.mission ? new Mission(level.mission, { bus: this.bus, physics, world, volumes: this.volumes, leaves, lights: this.lights, player: this.player, guards: this.guards, take: (id) => this.gain(id) }) : null;
     this.scout = new Scout(this.player, world, this.bus, level.mission?.bounds ?? null); if (this.mission) { this.mission.body = () => this.body; this.uses.push(...this.mission.points); }
     this.drone = new Drone(this.player, world, this.bus, this.guards);
+    this.grenades = new Grenades(this.player, world, this.bullets, this.bus, this.rng, this.guards, level.kit); leaves.clouds = this.grenades.clouds; this.arms.onToss = () => this.grenades.launch();
+    this.bullets.onStuck = (pos, dir, hard, target) => this.stuck(pos, dir, hard, target);
     this.uses.push(...level.uses);
     for (const g of this.guards.list) this.points.push({
       knife: { id: `${g.spec.id}-knife`, kind: 'knife', pos: g.pos, radius: tuning.guard.knifeReach, label: 'Knife', hold: 0, ref: g },
@@ -113,17 +133,18 @@ export class Sim {
   /** `start` picks a way into the mission. Left out, the last one is used again. */
   respawn(start?: StartSpec): void {
     const m = this.mission, from = start ?? m?.start; this.player.spawn(from?.p ?? this.level.spawn, from?.yaw ?? this.level.spawnYaw);
-    this.arms.reset(); this.bullets.clear(); this.focus = null; this.holdT = 0;
+    this.arms.reset(); this.bullets.clear(); this.grenades.reset(); for (const k of this.knives) k.on = false; this.focus = null; this.holdT = 0;
     this.lights.reset(); this.tracks.clear(); this.guards.reset(); this.hasRadio = false; this.ended = null; this.body = null; this.placeBoxes(); m?.reset(start); this.scout.reset(this.player.pos); this.drone.reset();
   }
 
   step(cmd: Command): void {
-    if (this.body) { if (cmd.slot) cmd.slot = 0; if (this.arms.current.def.id !== 'sable') cmd.slot = this.arms.guns.sable.owned ? 2 : 0; }
+    if (this.body) { if (cmd.slot) cmd.slot = 0; if (this.arms.coming.hold !== 'pistol') cmd.slot = 2; cmd.toss = false; }
     this.drone.hands(cmd); this.scout.hands(cmd, this.mission !== null, this.mission?.terminal ?? false); this.mission?.before(TICK);
     this.arms.look(cmd);
     this.player.step(cmd, TICK); this.placeBoxes();
     this.interact(cmd); this.carry();
-    this.arms.step(cmd, TICK);
+    if (cmd.tossKind) this.grenades.change(); if (cmd.toss && this.grenades.stock[this.grenades.kind] > 0 && this.arms.toss()) this.bus.emit('grenade', { kind: this.grenades.kind, phase: 'pin', pos: { ...this.player.pos }, surface: 'earth' });
+    this.arms.step(cmd, TICK); this.grenades.step(TICK); this.collect();
     this.targets.step(TICK);
     this.physics.step();
     this.bullets.step(TICK);
@@ -206,11 +227,11 @@ export class Sim {
       case 'ladderDown': this.player.useLadder(u.ref as Ladder, true); break;
       case 'zip': this.player.useZip(u.ref as Zipline); break;
       case 'rappel': this.player.useRappel(u.ref as Rappel); break;
-      case 'resupply': this.arms.resupply(); this.player.syringes = 3; break;
+      case 'resupply': this.arms.resupply(); this.grenades.resupply(); this.player.syringes = 3; break;
       case 'resetTargets': this.targets.resetAll(); break;
-      case 'knife': { const g = u.ref as Guard; this.guards.kill(g, v3(-Math.sin(this.player.yaw), 0, -Math.cos(this.player.yaw)), 'knife'); this.bus.emit('noise', { pos: { ...g.pos }, radius: 2, cause: 'knife' }); break; }
+      case 'knife': { const g = u.ref as Guard; this.arms.takedown(); this.guards.kill(g, v3(-Math.sin(this.player.yaw), 0, -Math.cos(this.player.yaw)), 'knife'); this.bus.emit('noise', { pos: { ...g.pos }, radius: 2, cause: 'knife' }); break; }
       case 'tie': this.guards.tie(u.ref as Guard); break;
-      case 'body': { const g = u.ref as Guard; if (g.searched) { this.drag(g); break; } g.searched = true; if (g.spec.radio) this.hasRadio = true; this.arms.take(g.spec.weapon); break; }
+      case 'body': { const g = u.ref as Guard; if (g.searched) { this.drag(g); break; } g.searched = true; if (g.spec.radio) this.hasRadio = true; this.arms.take(g.spec.weapon); if (g.spec.carries) this.grenades.take(g.spec.carries); break; }
       case 'act': u.act?.(); break;
       case 'drop': break;
     }

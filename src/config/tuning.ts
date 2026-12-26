@@ -33,7 +33,7 @@ export const tuning = {
     swayStand: 1, swayCrouch: 0.62, swayProne: 0.22, swayMove: 2.4, swayHip: 1.8,
     holdSway: 0.1, breath: 5, breathRecover: 1.4, gaspTime: 2.6, gaspSway: 2.1, tiredSway: 1.4,
     springK: 430, springC: 25, camRate: 30, recoverDelay: 0.13, recoverRate: 5.5, scopeClimb: 0.3, scopeRecover: 11,
-    hipSpread: 0.016, moveSpread: 0.012, wallGap: 0.12, lowerRate: 6.5,
+    hipSpread: 0.016, moveSpread: 0.012, wallGap: 0.12, lowerRate: 6.5, bladeReach: 1.75,
   },
   ballistics: { gravity: 9.81, fullDamageEnergy: 0.72, ricochetDeg: 13, ricochetKeep: 0.32, penLoss: 0.8 },
   damage: { head: 4, torso: 1, limb: 0.6, guardHealth: 90 },
@@ -68,6 +68,12 @@ export const tuning = {
     /** What an engine leaves of small sounds, and how near it that holds. */
     engineMask: 0.45, engineReach: 14,
     camera: { cone: 46, rate: 1.7, darkest: 0.12, forget: 0.35, again: 14 },
+  },
+  /** Grenades. `kill` and `hurt` are the frag's reach in metres, `cloud` the smoke's, `glare` the flash's. */
+  grenade: {
+    speed: 15.5, lift: 0.16, carry: 4, bounce: 0.34, soft: 0.1, grip: 0.68, radius: 0.045,
+    fuse: { frag: 3.6, smoke: 1.5, flash: 1.9 }, heard: { frag: 420, smoke: 18, flash: 220 }, clink: 9,
+    kill: 4.2, hurt: 10, damage: 190, shards: 18, cloud: 4.6, grow: 2.6, burn: 17, thin: 5, glare: 19, blind: 5.5, run: 7.5,
   },
   /** Binoculars: how far they magnify, how much each stance shakes them in radians, and what it takes to mark a man. */
   glass: { zoom: [2, 20], start: 6, shake: { stand: 0.0042, crouch: 0.0024, prone: 0.0008 }, time: 0.8, catch: 0.05, reach: 60, speed: 1.1 },

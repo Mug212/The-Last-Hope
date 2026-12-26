@@ -1,6 +1,7 @@
 import { surfaceNames, type Surface } from '../sim/surfaces';
 import type { TargetSpec } from '../sim/targets';
-import type { Acoustic, WeaponId } from '../sim/world';
+import { grenadeKinds, type Acoustic, type GrenadeKind, type WeaponId } from '../sim/world';
+import { weapons } from '../sim/weapons';
 import type { Job } from '../ai/guard';
 import type { TerrainSpec } from './terrain';
 
@@ -12,7 +13,7 @@ export interface DoorFile { id: string; name: string; p: P3; w: number; h: numbe
 export interface MissionFile {
   starts: { id: string; title: string; text: string; p: P3; yaw: number; /** Seconds after midnight. */ clock: number }[];
   cameras: { id: string; name: string; p: P3; r: number; sweep: number; period: number; range: number }[];
-  devices: { id: string; kind: 'generator' | 'fuse' | 'server' | 'radar' | 'terminal' | 'take'; p: P3; r?: number; hold: number; label: string; gives?: WeaponId | 'syringe' }[];
+  devices: { id: string; kind: 'generator' | 'fuse' | 'server' | 'radar' | 'terminal' | 'take'; p: P3; r?: number; hold: number; label: string; gives?: WeaponId | GrenadeKind | 'syringe' }[];
   objectives: { id: string; text: string; done: 'copy' | 'radar' }[];
   /** `yard` is the corner after which he drives slowly, `due` the second he sets out. */
   truck?: { way: P3[]; speed: number; yard: number; due: number; driver: string; stops: { at: number; wait: number; say?: string; gate?: string }[] };
@@ -66,7 +67,7 @@ export interface LevelFile {
   blocks?: [number, number, number, number, number][];
   doors?: DoorFile[]; mission?: MissionFile;
   /** A guard walks his stops in order and starts again. `yaw` in degrees is where he looks while he waits, or where his feet point in `bed`. */
-  guards?: { id: string; name: string; weapon: WeaponId; nerve: number; radio: boolean; helmet: boolean; role?: 'operator' | 'technician' | 'driver' | 'post'; route: { p: P3; yaw?: number; wait: number; do: Job; bed?: P3 }[] }[];
+  guards?: { id: string; name: string; weapon: WeaponId; nerve: number; radio: boolean; helmet: boolean; carries?: GrenadeKind; role?: 'operator' | 'technician' | 'driver' | 'post'; route: { p: P3; yaw?: number; wait: number; do: Job; bed?: P3 }[] }[];
   /** Alarm buttons on walls. */
   alarms?: P3[];
   /** Places where a body disappears. */
@@ -74,13 +75,13 @@ export interface LevelFile {
   /** Outdoor light: how much of it is sky and how much is sun. */
   day?: { sky: number; sun: number; night?: boolean };
   /** What he carries: spare magazines or loose rounds by weapon. Everything when left out. */
-  kit?: Partial<Record<WeaponId, number>>;
+  kit?: Partial<Record<WeaponId | GrenadeKind, number>>;
   /** What two men say when they stand together, line by line in turns. */
   chatter?: string[][];
 }
 
 const targetKinds = ['paper', 'gong', 'popper', 'dummy', 'mover', 'bottle', 'can', 'pane'];
-const jobs = ['walk', 'look', 'smoke', 'warm', 'lean', 'talk', 'sleep', 'repair'], guns = ['sable', 'shepherd', 'volk', 'longinus'];
+const jobs = ['walk', 'look', 'smoke', 'warm', 'lean', 'talk', 'sleep', 'repair'], guns = Object.keys(weapons), holds = [...guns, ...grenadeKinds];
 const acoustics = ['valley', 'forest', 'courtyard', 'room'];
 
 /** Returns every problem found, so a broken mission file reports all of its mistakes at once. */
@@ -144,12 +145,12 @@ export function validateLevel(raw: unknown): string[] {
   if (l.guards !== undefined) {
     if (!Array.isArray(l.nav) || l.nav.length !== 4 || !l.nav.every(num)) bad('nav', 'guards need a walkable region [x0, z0, x1, z1]');
     each('guards', (o, w) => {
-      id(w, o.id); if (typeof o.name !== 'string' || !o.name) bad(w, 'name'); if (!guns.includes(o.weapon as string)) bad(w, `unknown weapon "${String(o.weapon)}"`); if (!num(o.nerve) || o.nerve < 0 || o.nerve > 1) bad(w, 'nerve must be 0 to 1');
+      id(w, o.id); if (typeof o.name !== 'string' || !o.name) bad(w, 'name'); if (!guns.includes(o.weapon as string)) bad(w, `unknown weapon "${String(o.weapon)}"`); if (o.carries !== undefined && !grenadeKinds.includes(o.carries as GrenadeKind)) bad(w, 'unknown grenade'); if (!num(o.nerve) || o.nerve < 0 || o.nerve > 1) bad(w, 'nerve must be 0 to 1');
       if (!Array.isArray(o.route) || !o.route.length) return bad(w, 'needs at least one stop');
       (o.route as Record<string, unknown>[]).forEach((s, i) => { if (!p3(s.p)) bad(`${w}.route[${i}]`, 'p'); if (s.bed !== undefined && !p3(s.bed)) bad(`${w}.route[${i}]`, 'bed'); if (!num(s.wait) || s.wait < 0) bad(`${w}.route[${i}]`, 'wait'); if (!jobs.includes(s.do as string)) bad(`${w}.route[${i}]`, `unknown job "${String(s.do)}"`); });
     });
   }
-  if (l.kit !== undefined && !Object.entries(l.kit as object).every(([k, v]) => guns.includes(k) && num(v) && v >= 0)) bad('kit', 'needs spare counts by weapon');
+  if (l.kit !== undefined && !Object.entries(l.kit as object).every(([k, v]) => holds.includes(k) && num(v) && v >= 0)) bad('kit', 'needs spare counts by weapon');
   if (l.alarms !== undefined) each('alarms', (o, w) => { if (!p3(o)) bad(w, 'needs [x, y, z]'); });
   if (l.hides !== undefined) each('hides', (o, w) => { id(w, o.id); if (!p3(o.p)) bad(w, 'p'); if (typeof o.label !== 'string') bad(w, 'label'); });
   if (l.chatter !== undefined && (!Array.isArray(l.chatter) || !l.chatter.every((c) => Array.isArray(c) && c.length > 1 && c.every((x) => typeof x === 'string')))) bad('chatter', 'needs lists of at least two lines');
@@ -165,7 +166,7 @@ function mission(l: Record<string, unknown>, m: Record<string, unknown>, bad: Ba
   if (!l.terrain) bad('mission', 'needs terrain'); if (!Array.isArray(m.starts) || !m.starts.length) bad('mission.starts', 'needs at least one');
   list('starts', (o, w) => { id(w, o.id); text(o, w, 'title', 'text'); if (!p3(o.p) || !num(o.yaw) || !num(o.clock)) bad(w, 'needs p, yaw and clock'); });
   list('cameras', (o, w) => { id(w, o.id); text(o, w, 'name'); if (!p3(o.p) || ![o.r, o.sweep, o.period, o.range].every(num)) bad(w, 'needs p, r, sweep, period and range'); });
-  list('devices', (o, w) => { id(w, o.id); text(o, w, 'label'); if (!['generator', 'fuse', 'server', 'radar', 'terminal', 'take'].includes(o.kind as string)) bad(w, `unknown device "${String(o.kind)}"`); if (!p3(o.p) || !num(o.hold)) bad(w, 'needs p and hold'); if (o.kind === 'take' && o.gives !== 'syringe' && !guns.includes(o.gives as string)) bad(w, 'gives nothing known'); });
+  list('devices', (o, w) => { id(w, o.id); text(o, w, 'label'); if (!['generator', 'fuse', 'server', 'radar', 'terminal', 'take'].includes(o.kind as string)) bad(w, `unknown device "${String(o.kind)}"`); if (!p3(o.p) || !num(o.hold)) bad(w, 'needs p and hold'); if (o.kind === 'take' && o.gives !== 'syringe' && !holds.includes(o.gives as string)) bad(w, 'gives nothing known'); });
   const kinds = new Set((Array.isArray(m.devices) ? m.devices : []).map((d: { kind?: string }) => d.kind));
   list('objectives', (o, w) => { id(w, o.id); text(o, w, 'text'); if (o.done !== 'copy' && o.done !== 'radar') bad(w, 'done must be copy or radar'); else if (!kinds.has(o.done === 'copy' ? 'server' : 'radar')) bad(w, 'nothing in the level can finish it'); });
   const guards = (Array.isArray(l.guards) ? l.guards : []) as { id?: string; role?: string }[];

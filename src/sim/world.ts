@@ -22,7 +22,9 @@ export const MOVER = 1e6;
 export type Acoustic = 'valley' | 'forest' | 'courtyard' | 'room';
 export type Stance = 'stand' | 'crouch' | 'prone';
 export type Gait = 'still' | 'prone' | 'crouch' | 'walk' | 'run' | 'sprint';
-export type WeaponId = 'sable' | 'shepherd' | 'volk' | 'longinus';
+export type WeaponId = 'sable' | 'shepherd' | 'volk' | 'longinus' | 'brandt' | 'kestrel' | 'halberd' | 'mora' | 'blade' | 'thrown';
+export type GrenadeKind = 'frag' | 'smoke' | 'flash';
+export const grenadeKinds: readonly GrenadeKind[] = ['frag', 'smoke', 'flash'];
 export type BoltStage = 'lift' | 'pull' | 'push' | 'lock';
 export type ReloadStage = 'start' | 'magOut' | 'magIn' | 'round' | 'release' | 'done';
 export type Zone = 'head' | 'torso' | 'limb' | 'helmet' | 'plate';
@@ -39,7 +41,14 @@ export interface SimEvents {
   mode: { weapon: WeaponId; mode: string };
   swap: { weapon: WeaponId; phase: 'down' | 'up' };
   aim: { on: boolean };
-  impact: { pos: V3; normal: V3; dir: V3; surface: Surface; energy: number; exit: boolean; target: number; owner: number };
+  impact: { pos: V3; normal: V3; dir: V3; surface: Surface; energy: number; exit: boolean; target: number; owner: number; /** Steel dropped or thrown, not a bullet. */ quiet?: boolean };
+  /** A blade cuts the air, or leaves his hand. */
+  swing: { kind: 'cut' | 'throw' | 'down' };
+  /** A thrown knife came to rest, or was picked up again. */
+  knife: { phase: 'stuck' | 'taken'; pos: V3 };
+  grenade: { kind: GrenadeKind; phase: 'pin' | 'throw' | 'bounce' | 'bang'; pos: V3; surface: Surface };
+  /** Light and noise of a flash grenade, or a blast close by, as he feels it: 0 to 1. */
+  stunned: { amount: number; white: boolean };
   ricochet: { pos: V3; dir: V3 };
   hit: { target: number; kind: string; zone: Zone; damage: number; dist: number; time: number; pos: V3; down: boolean };
   break: { target: number; pos: V3; dir: V3 };
@@ -58,7 +67,7 @@ export interface SimEvents {
   lamp: { id: number; pos: V3 };
   drag: { on: boolean };
   drone: { on: boolean };
-  take: { weapon: WeaponId };
+  take: { weapon: WeaponId | GrenadeKind };
   /** `why` is written for a person reading the debug log. */
   guard: { id: number; from: GuardState; to: GuardState; why: string };
   say: { id: number; name: string; text: string; via: 'voice' | 'radio'; pos: V3; loud: boolean };
@@ -101,13 +110,15 @@ export interface Command {
   glass: boolean; map: boolean;
   /** The camera drone: out or in, and whether it climbs (1) or sinks (-1). */
   drone: boolean; rise: number;
+  /** Throw a grenade, and change which kind is in his hand. */
+  toss: boolean; tossKind: boolean;
 }
 export const newCommand = (): Command => ({
   moveX: 0, moveZ: 0, yaw: 0, pitch: 0, fire: false, aim: false, sprint: false, interact: false, lean: 0,
-  hop: false, reload: false, mode: false, heal: false, gait: false, stance: '', slot: 0, zoom: 0, glass: false, map: false, drone: false, rise: 0,
+  hop: false, reload: false, mode: false, heal: false, gait: false, stance: '', slot: 0, zoom: 0, glass: false, map: false, drone: false, rise: 0, toss: false, tossKind: false,
 });
 /** Clear what must act once, keep what is held. */
 export const clearEdges = (c: Command): void => {
   c.yaw = 0; c.pitch = 0; c.hop = false; c.reload = false; c.mode = false; c.heal = false; c.gait = false;
-  c.stance = ''; c.slot = 0; c.zoom = 0; c.glass = c.map = c.drone = false;
+  c.stance = ''; c.slot = 0; c.zoom = 0; c.glass = c.map = c.drone = c.toss = c.tossKind = false;
 };

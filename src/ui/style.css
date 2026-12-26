@@ -34,7 +34,7 @@ select, .key { background: #1c2630; border: 1px solid #3a4753; padding: .2rem .7
 .hud { position: absolute; inset: 0; --dim: #dfe4e6; text-shadow: 0 0 2px rgba(0, 0, 0, .9), 0 1px 4px rgba(0, 0, 0, .85), 0 0 12px rgba(0, 0, 0, .5); }
 .hud > div { position: absolute; transition: opacity .5s; }
 .ammo { right: 2.4rem; bottom: 1.8rem; text-align: right; } .ammo b { font-size: 2.5rem; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; } .ammo b i { font-style: normal; font-size: 1.3rem; color: var(--dim); margin-left: .5rem; }
-.ammo span { display: block; color: var(--dim); } .ammo .empty { color: var(--red); }
+.ammo span { display: block; color: var(--dim); } .ammo .pocket { font-size: .95rem; opacity: .85; } .hud > .white { inset: 0; opacity: 0; pointer-events: none; } .ammo .empty { color: var(--red); }
 .body { left: 2.4rem; bottom: 1.8rem; } .body b { font-size: 2.5rem; font-weight: 600; line-height: 1; } .body span { display: block; color: var(--dim); } .body.low b { color: var(--red); }
 .prompt { left: 50%; bottom: 37%; transform: translateX(-50%); display: flex; align-items: center; gap: .6rem; font-size: 1.2rem; } .prompt kbd { font: inherit; font-weight: 600; border: 1px solid currentColor; border-radius: 3px; padding: 0 .5rem; background: rgba(var(--night), .55); }
 .prompt i { display: block; position: absolute; left: 0; bottom: -.5rem; height: 3px; background: var(--lamp); }

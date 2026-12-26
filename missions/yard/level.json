@@ -1,6 +1,6 @@
 {
   "name": "yard", "season": "summer",
-  "title": "The range", "lead": "Four weapons, 400 metres, wind, and nobody shooting back.", "order": 2,
+  "title": "The range", "lead": "Every gun, knife and grenade, 400 metres, wind, and nobody shooting back.", "order": 2,
   "spawn": [0.6,0.08,3.6],
   "spawnYaw": 0,
   "wind": [2.4,0,0.6],

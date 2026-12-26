@@ -17,7 +17,15 @@ const norm = (c: Clip, to: number): Clip => { const k = to / (peak(c) || 1); for
 const mix = (o: Clip, c: Clip, at: number, g = 1): void => { const s = Math.floor(at); for (let i = 0; i < c.length && s + i < o.length; i++) o[s + i]! += c[i]! * g; };
 
 interface GunVoice { len: number; pulse: number; blast: number; tau: number; hi: number; lo: number; f0: number; f1: number; body: number; bodyTau: number; rumble: number; drive: number; mech: [number, number][]; peak: number }
-const voices: Record<WeaponId, GunVoice> = {
+const voices: Partial<Record<WeaponId, GunVoice>> = {
+  // Short, fat, close: a slow heavy pistol round
+  brandt: { len: 0.5, pulse: 1.4, blast: 1.15, tau: 0.034, hi: 7600, lo: 700, f0: 150, f1: 54, body: 1.15, bodyTau: 0.08, rumble: 0.8, drive: 2.5, mech: [[0.026, 0.2], [0.06, 0.26]], peak: 0.8 },
+  // Flat and quick, half of it is the bolt
+  kestrel: { len: 0.34, pulse: 1.1, blast: 1.05, tau: 0.022, hi: 9800, lo: 1150, f0: 205, f1: 88, body: 0.6, bodyTau: 0.042, rumble: 0.35, drive: 2.3, mech: [[0.02, 0.28], [0.048, 0.32]], peak: 0.7 },
+  // Harder and higher than the Volk
+  halberd: { len: 0.52, pulse: 1.75, blast: 1.2, tau: 0.03, hi: 13000, lo: 1150, f0: 188, f1: 70, body: 0.82, bodyTau: 0.062, rumble: 0.6, drive: 2.8, mech: [[0.03, 0.13], [0.062, 0.17]], peak: 0.86 },
+  // A door slammed by a giant
+  mora: { len: 0.85, pulse: 1.5, blast: 1.45, tau: 0.058, hi: 6400, lo: 420, f0: 118, f1: 38, body: 1.5, bodyTau: 0.13, rumble: 1.7, drive: 3, mech: [], peak: 0.98 },
   // Deep, slow, round: a big old cartridge in a long barrel
   shepherd: { len: 0.95, pulse: 1.5, blast: 1.15, tau: 0.062, hi: 8200, lo: 620, f0: 128, f1: 41, body: 1.35, bodyTau: 0.15, rumble: 1.5, drive: 2.6, mech: [], peak: 0.97 },
   // Sharp and tight, with the action clattering behind it
@@ -39,8 +47,10 @@ export function metal(sr: number, seed: number, freqs: number[], decay: number, 
   return norm(o, level);
 }
 
+/** Blades have no voice here. */
+export const shoots = (id: WeaponId): boolean => voices[id] !== undefined;
 export function gunshot(sr: number, id: WeaponId, seed: number): Clip {
-  const g = voices[id], r = new Rng(seed), o = buf(sr, g.len), a = new Lp(sr), b = new Lp(sr), c = new Lp(sr);
+  const g = voices[id]!, r = new Rng(seed), o = buf(sr, g.len), a = new Lp(sr), b = new Lp(sr), c = new Lp(sr);
   const v = 1 + r.spread() * 0.05, T = 0.0016 * (g.body > 1.2 ? 1.35 : 1); let ph = 0;
   for (let i = 0; i < o.length; i++) {
     const t = i / sr, n = r.range(-1, 1);
@@ -134,6 +144,20 @@ export const recipes: Record<string, (sr: number, seed: number) => Clip> = {
   bolt_shepherd_pull: (s, n) => layer(0.28, s, 0.56, [slide(s, n, 0.13, 1700, 3100, 0.5), 0.8], [metal(s, n, [1250, 2080, 3350], 0.022, 1, 0.12, 1), 1, 0.125], [thump(s, 230, 140, 0.022, 0.07), 0.6, 0.127]),
   bolt_shepherd_push: (s, n) => layer(0.26, s, 0.53, [slide(s, n, 0.14, 3000, 1600, 0.5), 0.8], [metal(s, n, [1500, 2500], 0.014, 0.9, 0.08, 1), 0.8, 0.13]),
   bolt_shepherd_lock: (s, n) => layer(0.2, s, 0.62, [thump(s, 270, 125, 0.035, 0.12), 0.9], [metal(s, n, [940, 1620, 2850], 0.024, 1.1, 0.15, 1), 0.9]),
+  // The Mora: two strokes everybody knows
+  bolt_mora_pull: (s, n) => layer(0.26, s, 0.62, [slide(s, n, 0.12, 900, 1700, 0.5), 0.9], [metal(s, n, [880, 1420, 2350, 3900], 0.024, 1.1, 0.13, 1), 1, 0.11], [thump(s, 190, 95, 0.03, 0.1), 0.9, 0.112]),
+  bolt_mora_push: (s, n) => layer(0.28, s, 0.68, [slide(s, n, 0.11, 1800, 900, 0.5), 0.9], [metal(s, n, [760, 1290, 2100, 3400], 0.028, 1.1, 0.15, 1), 1, 0.105], [thump(s, 215, 88, 0.036, 0.13), 1, 0.106]),
+  // Blades
+  swish: (s, n) => layer(0.24, s, 0.3, [hiss(s, n, 0.2, (t) => 900 + 2600 * Math.sin(Math.min(1, t / 0.2) * Math.PI), 1.3, (t) => Math.sin(Math.min(1, t / 0.2) * Math.PI) ** 2), 1]),
+  steel_in: (s, n) => layer(0.4, s, 0.5, [thump(s, 260, 130, 0.03, 0.1), 1], [metal(s, n, [1700, 2650, 4100, 5900], 0.06, 0.4, 0.34, 1), 0.45, 0.004]),
+  steel_off: (s, n) => layer(0.7, s, 0.5, [metal(s, n, [2300, 3650, 5200, 7100], 0.11, 0.7, 0.6, 1), 1], [metal(s, n + 4, [2700, 4200, 6000], 0.05, 0.6, 0.3, 1), 0.5, 0.19]),
+  // Grenades
+  pin: (s, n) => layer(0.32, s, 0.42, [metal(s, n, [3100, 4700, 6600], 0.02, 0.9, 0.1, 1), 0.7], [metal(s, n + 2, [2100, 3300, 5100], 0.03, 0.8, 0.16, 1), 1, 0.13]),
+  clink: (s, n) => layer(0.4, s, 0.5, [metal(s, n, [1150, 1930, 3120, 4700], 0.045, 0.8, 0.3, 1), 1], [thump(s, 240, 130, 0.02, 0.07), 0.6]),
+  bang_frag: (s, n) => layer(2.1, s, 1, [thump(s, 88, 27, 0.42, 1.6), 1.5], [hiss(s, n, 1.7, (t) => 240 + 4200 * Math.exp(-t / 0.05), 0.5, (t) => Math.exp(-t / 0.2) * Math.min(1, t * 4000)), 3.2], [grains(s, n + 2, 1.6, 60, [500, 3200], 1.4, [0.01, 0.05], (t) => (1 - t) ** 2), 0.8, 0.22]),
+  bang_flash: (s, n) => layer(0.9, s, 1, [hiss(s, n, 0.7, (t) => 700 + 4200 * Math.exp(-t / 0.04), 0.9, (t) => Math.exp(-t / 0.05) * Math.min(1, t * 6000)), 3], [thump(s, 170, 52, 0.09, 0.4), 1]),
+  bang_smoke: (s, n) => layer(3.4, s, 0.4, [thump(s, 180, 90, 0.03, 0.1), 0.5], [hiss(s, n, 3.3, (t) => 2600 - 420 * t, 0.6, (t) => Math.min(1, t * 9) * Math.exp(-t / 1.5)), 1, 0.05]),
+  ringing: (s) => { const o = buf(s, 4.2); for (let i = 0; i < o.length; i++) { const t = i / s; o[i] = (Math.sin(TAU * 4180 * t) + 0.5 * Math.sin(TAU * 4193 * t)) * Math.min(1, t * 20) * Math.exp(-t / 1.25); } return norm(o, 0.16); },
   round_in: (s, n) => layer(0.2, s, 0.45, [slide(s, n, 0.07, 2400, 1700, 0.4), 0.5], [metal(s, n, [2300, 3600, 5200], 0.014, 0.8, 0.08, 1), 1, 0.07], [thump(s, 300, 190, 0.014, 0.05), 0.5, 0.07]),
   mag_out: (s, n) => layer(0.24, s, 0.46, [metal(s, n, [1600, 2700], 0.012, 1, 0.07, 1), 0.8], [slide(s, n, 0.12, 1500, 900, 0.4), 0.6, 0.03]),
   mag_in: (s, n) => layer(0.26, s, 0.6, [slide(s, n, 0.08, 900, 1600, 0.4), 0.5], [thump(s, 230, 120, 0.028, 0.09), 1, 0.08], [metal(s, n, [1250, 2100, 3500], 0.018, 1, 0.1, 1), 0.9, 0.082]),

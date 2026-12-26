@@ -145,15 +145,22 @@ class Hud {
   private svg = '';
   private shadow = { x: 0, y: 0 };
 
-  constructor(private s: Settings) { this.alerts = new Alerts(s); this.map = new MapView(s); this.drone = new DroneView(s); this.root = el('div', { cls: 'hud', hidden: true }); this.root.append(this.cross, this.scope, this.glass, this.map.root, this.drone.root, this.alerts.root, this.ammo, this.body, this.prompt); }
+  constructor(private s: Settings) { this.alerts = new Alerts(s); this.map = new MapView(s); this.drone = new DroneView(s); this.root = el('div', { cls: 'hud', hidden: true }); this.root.append(this.white, this.cross, this.scope, this.glass, this.map.root, this.drone.root, this.alerts.root, this.ammo, this.body, this.prompt); }
+  private white = el('div', { cls: 'white' });
+  /** A flash whitens everything and gives the picture back slowly. A blast only darkens the edges. */
+  stun(k: number, white: boolean): void {
+    const w = this.white, s = 0.5 + 4.2 * k; w.style.background = white ? '#fff' : 'radial-gradient(ellipse at center, transparent 30%, rgba(10,8,6,.9))'; w.style.transition = 'none'; w.style.opacity = `${Math.min(1, white ? 0.25 + k * 1.1 : k)}`;
+    void w.offsetWidth; w.style.transition = `opacity ${s.toFixed(2)}s cubic-bezier(.6,0,.7,1)`; w.style.opacity = '0';
+  }
   poke(): void { this.shown.ammo = this.shown.body = 3; }
 
   update(sim: Sim, dt: number, fovDeg: number, playing: boolean): void {
     const a = sim.arms, g = a.current, p = sim.player;
     const mode = g.def.action === 'auto' ? (g.auto ? 'Auto' : 'Semi') : '';
+    const gr = sim.grenades, pocket = gr.stock[gr.kind] ? `${gr.stock[gr.kind]} ${{ frag: 'frag', smoke: 'smoke', flash: 'flash' }[gr.kind]}` : '', knife = g.def.action === 'blade';
     const inMag = g.mag === null ? 'no magazine' : '', n = a.loaded(), spare = g.def.internal ? `${g.loose}` : `${g.pouch.length} mag${g.pouch.length === 1 ? '' : 's'}`;
-    const key = [g.def.id, n, spare, mode, inMag].join();
-    if (key !== this.last.ammo) { this.last.ammo = key; this.shown.ammo = 3; this.ammo.replaceChildren(el('b', { cls: n ? '' : 'empty' }, `${n}`, el('i', {}, spare)), el('span', {}, [g.def.name, mode, inMag].filter(Boolean).join(', '))); }
+    const key = [g.def.id, n, spare, mode, inMag, pocket].join();
+    if (key !== this.last.ammo) { this.last.ammo = key; this.shown.ammo = 3; this.ammo.replaceChildren(...(knife ? [] : [el('b', { cls: n ? '' : 'empty' }, `${n}`, el('i', {}, spare))]), el('span', {}, [g.def.name, mode, inMag].filter(Boolean).join(', ')), ...(pocket ? [el('span', { cls: 'pocket' }, pocket)] : [])); }
     const st = { stand: 'Standing', crouch: 'Crouched', prone: 'Prone' }[p.stance], hp = Math.ceil(p.health);
     const bkey = [hp, st, p.syringes, p.running, p.gait === 'sprint', p.tired, p.healing >= 0].join();
     if (bkey !== this.last.body) { this.last.body = bkey; this.shown.body = 3; this.body.classList.toggle('low', hp <= 35); this.body.replaceChildren(el('b', {}, `${hp}`), el('span', {}, [st, p.gait === 'sprint' ? 'sprinting' : p.running ? 'running' : 'walking', p.tired ? 'out of breath' : ''].filter(Boolean).join(', ')), el('span', {}, p.healing >= 0 ? 'Using a syringe' : `${p.syringes} syringe${p.syringes === 1 ? '' : 's'}`)); }

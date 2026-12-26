@@ -14,14 +14,28 @@ const SOLID = [
   ['21121100', '65876410', '66654210', '54432000', '67742000', '66542000', '78730000', '88620000', '88400000', '76300000', '74100000', '10000000'],
 ] as const;
 
+/** Smoke in the air: a ball of radius `r`, `k` as thick as smoke gets, `t` seconds old or -1 when it is gone. */
+export interface Cloud { x: number; y: number; z: number; r: number; k: number; t: number }
+
 /** Eyes lose a man behind branches exactly where his screen shows him behind them. */
 export class Foliage {
+  clouds: readonly Cloud[] = [];
   constructor(private firs: readonly Fir[] = []) {}
+
+  /** What smoke leaves between two points: the longer the way through it, the less. */
+  private through(a: V3, b: V3): number {
+    let left = 1;
+    for (const c of this.clouds) {
+      if (c.k <= 0) continue; const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z, l = Math.hypot(dx, dy, dz) || 1, ox = c.x - a.x, oy = c.y - a.y, oz = c.z - a.z, m = (ox * dx + oy * dy + oz * dz) / l;
+      const off = ox * ox + oy * oy + oz * oz - m * m; if (off >= c.r * c.r) continue; const h = Math.sqrt(c.r * c.r - off), way = Math.min(l, m + h) - Math.max(0, m - h); if (way > 0) left *= Math.exp(-way * 1.5 * c.k);
+    }
+    return left < 0.06 ? 0 : left;
+  }
 
   /** Share of the view that is left between two points: 1 open, 0 hidden. */
   open(a: V3, b: V3): number {
     const dx = b.x - a.x, dz = b.z - a.z, l2 = dx * dx + dz * dz; if (l2 < 1) return 1;
-    const l = Math.sqrt(l2); let left = 1;
+    const l = Math.sqrt(l2); let left = this.through(a, b); if (left === 0) return 0;
     for (const f of this.firs) {
       const fx = f.x - a.x, fz = f.z - a.z, k = (fx * dx + fz * dz) / l2; if (k < 0 || k > 1) continue;
       const wide = f.h * 0.25, off = Math.abs(fx * dz - fz * dx) / l; if (off >= wide) continue;

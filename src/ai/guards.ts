@@ -4,7 +4,7 @@ import { tuning } from '../config/tuning';
 import type { Bullet, Bullets } from '../sim/ballistics';
 import type { Foliage } from '../sim/foliage';
 import type { Lights } from '../sim/lamps';
-import { copy, damp, dist, DEG, dirFromAngles, lerp, set, smooth, v3, type V3 } from '../sim/math';
+import { copy, damp, dist, DEG, dirFromAngles, lerp, normalize, set, smooth, v3, type V3 } from '../sim/math';
 import type { Player } from '../sim/player';
 import type { Tracks } from '../sim/tracks';
 import type { HitVolume, HitVolumes } from '../sim/volumes';
@@ -50,7 +50,7 @@ export class Guards {
     this.off.push(
       d.bus.on('noise', (e) => { for (const g of this.list) if (g.active) this.hear(g, e.pos, e.radius, e.cause); }),
       d.bus.on('lamp', (e) => { this.evidence.push({ kind: 'lamp', ref: e.id, pos: { ...e.pos }, known: false }); for (const g of this.list) if (g.active) this.hear(g, e.pos, 16, 'glass'); }),
-      d.bus.on('impact', (e) => { if (e.owner === PLAYER && !e.exit && e.target < 1000) for (const g of this.list) if (g.active) this.hear(g, e.pos, 11, 'impact', e.dir); }),
+      d.bus.on('impact', (e) => { if (e.owner === PLAYER && !e.exit && e.target < 1000) for (const g of this.list) if (g.active) { if (e.quiet) this.hear(g, e.pos, 7, 'clatter'); else this.hear(g, e.pos, 11, 'impact', e.dir); } }),
     );
   }
 
@@ -80,6 +80,8 @@ export class Guards {
       if (g.state === 'Surrendered') { g.stateT += dt; g.settle(dt); g.place(); continue; }
       g.stateT += dt; g.suppressed = Math.max(0, g.suppressed - dt * 0.55);
       if (g.asleep) { this.sleep(g, dt); g.place(); continue; }
+      if (g.blind > 0) { g.blind -= dt; g.sees = false; g.aim = 0; g.burst = 0; g.wantCrouch = true; g.stop(); this.move(g, dt); g.settle(dt); g.place(); if (g.blind <= 0) { g.wantCrouch = false; this.enter(g, 'Hunting', 'He can see again'); } continue; }
+      if (g.flee > 0) { g.flee -= dt; g.wantCrouch = false; this.move(g, dt); g.settle(dt); g.place(); if (g.flee <= 0) g.stop(); continue; }
       if ((tick + g.n) % 6 === 0) this.sense(g, 0.1);
       if ((tick + g.n * 7) % 30 === 0) this.notice(g);
       if (g.call) this.transmit(g, dt);
@@ -115,7 +117,8 @@ export class Guards {
     if (g.aboard) return;
     const t = tuning.guard, w = this.d.bullets.wind, r = carries(this.d.world, at, g, radius < 60 ? radius * this.mask(g.pos) : radius, Math.hypot(w.x, w.z)), d = dist(at, g.pos);
     if (d >= r) return;
-    const loud = 1 - d / r, shot = cause === 'shot' && radius >= 100;
+    const loud = 1 - d / r, shot = (cause === 'shot' || cause === 'blast') && radius >= 100;
+    if (g.blind > 0) return;
     if (g.asleep) { if (g.dressT <= 0 && shot && loud > 0.3) { g.dressT = t.dress; this.note(g, 'Woken by a shot'); } return; }
     if (g.state === 'Combat') { if (!g.sees && (shot || loud > 0.4)) this.remember(g, at, d * t.guess); return; }
     if (cause === 'impact') {
@@ -127,7 +130,7 @@ export class Guards {
     }
     this.remember(g, at, d * t.guess);
     if (shot) {
-      g.scared = true; if (calm(g.state) || g.state === 'Investigating') { this.enter(g, 'Searching', `Heard a shot, about ${Math.round(d / 10) * 10} m ${compass(g.pos, at)}`); this.say(g, pick(this.d.rng, ['Shot fired! Eyes open!', 'That was a rifle!', 'Shot! Spread out!']), true); }
+      g.scared = true; if (calm(g.state) || g.state === 'Investigating') { this.enter(g, 'Searching', `Heard a shot, about ${Math.round(d / 10) * 10} m ${compass(g.pos, at)}`); this.say(g, pick(this.d.rng, cause === 'blast' ? ['Explosion! Get down!', 'That was a grenade!', 'What just went off?'] : ['Shot fired! Eyes open!', 'That was a rifle!', 'Shot! Spread out!']), true); }
       this.report(g, 'shots'); return;
     }
     g.detect = Math.min(0.92, g.detect + loud * 0.25); g.heardN += loud > 0.5 ? 2 : 1;
@@ -307,7 +310,7 @@ export class Guards {
       g.cover = to; g.coverT = 0.5; g.peek = false; g.wantCrouch = false; this.go(g, to, hurt ? t.sprint : t.jog);
       if (g.flank > 0) this.say(g, pick(r, ['Moving! Cover me!', 'Going around!']), true); else if (hurt) this.say(g, pick(r, ['I am hit! Falling back!', 'I am hit!']), true);
     } else if (!to) { // nothing to hide behind: close in on a slant, so he is never a still target
-      const gap = flat(g.pos, g.known), y = yawTo(g.pos, g.known) + (r.next() < 0.5 ? -1 : 1) * (hurt ? 2.4 : gap > 22 ? 0.5 : 1.4), k = Math.min(9, 3 + gap * 0.2); g.cover = null; g.moveT = 2 + r.next() * 2;
+      const gap = flat(g.pos, g.known), y = yawTo(g.pos, g.known) + (r.next() < 0.5 ? -1 : 1) * (hurt ? 2.4 : gap > (g.weapon.pellets ? 7 : 22) ? 0.5 : 1.4), k = Math.min(9, 3 + gap * 0.2); g.cover = null; g.moveT = 2 + r.next() * 2;
       set(this.b, g.pos.x - Math.sin(y) * k, g.pos.y, g.pos.z - Math.cos(y) * k); if (this.d.nav.snap(this.b, this.a, 3)) this.go(g, this.a, t.jog);
     }
   }
@@ -351,7 +354,7 @@ export class Guards {
     }
     if (this.friendAhead(g)) { g.burst = 0; g.fireT = 0.25; return; }
     this.fire(g); g.burst--; g.mag--; if (g.mag <= 0) g.burst = 0;
-    g.fireT = g.burst > 0 ? 60 / w.rpm : w.action === 'bolt' ? 1.9 + r.next() * 0.8 : 0.55 + r.next() * 0.8;
+    g.fireT = g.burst > 0 ? 60 / w.rpm : w.action === 'bolt' ? 1.9 + r.next() * 0.8 : w.action === 'pump' ? 1.25 + r.next() * 0.7 : 0.55 + r.next() * 0.8;
   }
   private friendAhead(g: Guard): boolean {
     const y = yawTo(g.pos, g.known), fx = -Math.sin(y), fz = -Math.cos(y), far = flat(g.pos, g.known);
@@ -365,7 +368,9 @@ export class Guards {
     const s = (t.spread + (1 - g.aim) * t.spreadWild) * (1 + d / 70) * (1 + sp * 0.12) * (2 - Math.min(1, this.light)) * (1 + 1.4 * g.suppressed) * (g.path.length ? 2 : 1) * 1.73, time = d / w.muzzle;
     dirFromAngles(this.dir, yaw + (r.spread() + r.spread()) * s, Math.atan2(at.y - from.y + 0.5 * tuning.ballistics.gravity * time * time, Math.hypot(at.x - from.x, at.z - from.z)) + (r.spread() + r.spread()) * s * 0.8);
     from.x += this.dir.x * 0.5; from.y += this.dir.y * 0.5; from.z += this.dir.z * 0.5;
-    this.d.bullets.fire(w, from, this.dir, g.id); this.d.bus.emit('guardShot', { id: g.id, weapon: w.id, pos: from, dir: { ...this.dir } });
+    if (w.pellets) { const x = this.dir.x, y = this.dir.y, z = this.dir.z; for (let i = 0; i < 6; i++) this.d.bullets.fire(w, from, normalize(set(this.dir, x + r.spread() * w.spread * 1.6, y + r.spread() * w.spread * 1.6, z + r.spread() * w.spread * 1.6)), g.id); set(this.dir, x, y, z); }
+    else this.d.bullets.fire(w, from, this.dir, g.id);
+    this.d.bus.emit('guardShot', { id: g.id, weapon: w.id, pos: from, dir: { ...this.dir } });
   }
 
   private maybeGiveUp(g: Guard, dt: number): void {
@@ -388,9 +393,40 @@ export class Guards {
     this.enter(o, 'Searching', `Freed by ${by.spec.name}`); this.say(by, 'I have you. Take your rifle.'); copy(by.known, o.pos); this.enter(by, 'Searching', `Freed ${o.spec.name}`); this.report(by, 'body', 'He is here somewhere. He tied up one of ours.');
   }
 
+  /** A frag lies close: whoever sees it shouts and runs. */
+  beware(at: V3): void {
+    const t = tuning.grenade; for (const g of this.list) {
+      if (!g.active || g.asleep || g.aboard || g.flee > 0 || g.blind > 0 || flat(g.pos, at) > t.run || Math.abs(g.pos.y - at.y) > 2.5) continue;
+      set(this.a, g.pos.x, g.pos.y + g.eye, g.pos.z); set(this.b, at.x, at.y + 0.1, at.z); if (Math.abs(angle(yawTo(g.pos, at) - g.looking)) > 1.9 || !clear(this.d.world, this.a, this.b)) continue;
+      this.say(g, pick(this.d.rng, ['Grenade!', 'Grenade! Run!', 'Get away from it!']), true); g.scared = true; if (calm(g.state)) this.enter(g, 'Hunting', 'A grenade at his feet'); g.flee = 2.4; g.wantCrouch = false; g.face = null;
+      const y = yawTo(at, g.pos); for (const turn of [0, 0.7, -0.7, 1.4, -1.4]) { set(this.b, g.pos.x - Math.sin(y + turn) * 9, g.pos.y, g.pos.z - Math.cos(y + turn) * 9); if (this.d.nav.snap(this.b, this.a, 3) && this.go(g, this.a, tuning.guard.sprint)) break; }
+    }
+  }
+  /** Everyone within reach and in the open. What he throws, he answers for. */
+  blast(at: V3, near: number, far: number, damage: number): void {
+    for (const g of this.list) {
+      if (!g.alive || g.aboard) continue; const d = dist(at, set(this.a, g.pos.x, g.pos.y + 0.9, g.pos.z)); if (d > far || !clear(this.d.world, at, this.a)) continue;
+      if (g.state === 'Surrendered') this.d.bus.emit('shame', { reason: 'He had surrendered.' });
+      const dealt = damage * (d < near ? 1 : 1 - (d - near) / (far - near)) * (g.crouch > 0.5 || g.lying ? 0.7 : 1), dir = set(v3(), (this.a.x - at.x) / (d || 1), 0.2, (this.a.z - at.z) / (d || 1)); g.health -= dealt;
+      this.d.bus.emit('hit', { target: g.id, kind: 'guard', zone: 'torso', damage: dealt, dist: dist(this.d.player.pos, g.pos), time: 0, pos: { ...this.a }, down: g.health <= 0 });
+      if (g.health <= 0) { this.kill(g, dir, 'bullet'); continue; } if (g.state === 'Surrendered') continue; g.suppressed = 1; g.scared = true; if (g.asleep) { if (g.dressT <= 0) g.dressT = 2.5; } else if (g.state !== 'Combat') { this.remember(g, this.d.player.pos, 9); this.enter(g, 'Hunting', 'Hurt by a grenade'); }
+    }
+  }
+  /** White light in the eyes of everyone who can see the place. */
+  glare(at: V3, far: number, blind: number): void {
+    for (const g of this.list) {
+      if (!g.active || g.aboard || g.asleep) continue; set(this.a, g.pos.x, g.pos.y + g.eye, g.pos.z); const d = dist(at, this.a); if (d > far || !clear(this.d.world, at, this.a)) continue;
+      const turned = Math.abs(angle(yawTo(g.pos, at) - g.looking)) > 1.4 ? 0.45 : 1; g.blind = Math.max(g.blind, blind * turned * (1 - 0.6 * d / far)); g.flee = 0; g.sees = false; g.detect = 0; g.scared = true; g.call = null; g.suppressed = 1; g.stop();
+      this.say(g, pick(this.d.rng, ['My eyes!', 'I cannot see!', 'I am blind!']), true); this.remember(g, at, 6); if (g.state !== 'Combat') this.enter(g, 'Hunting', 'Blinded');
+    }
+  }
+
   private struck(g: Guard, vol: HitVolume, damage: number, b: Bullet, at: V3, dir: V3): void {
     if (g.state === 'Dead') return;
-    const m = tuning.damage, mine = b.owner === PLAYER; let dealt = damage * (vol.zone === 'head' ? m.head : vol.zone === 'limb' ? m.limb : m.torso);
+    const m = tuning.damage, mine = b.owner === PLAYER;
+    // Steel in a man who does not know he is there ends it without a sound
+    if (b.steel && mine && !g.sees && g.state !== 'Combat' && g.state !== 'Surrendered' && vol.zone !== 'limb' && (b.weapon === 'thrown' || Math.abs(angle(yawTo(g.pos, b.origin) - g.yaw)) > tuning.guard.knifeBehind)) { this.d.bus.emit('hit', { target: g.id, kind: 'guard', zone: vol.zone, damage: g.health, dist: dist(at, b.origin), time: b.time, pos: { ...at }, down: true }); this.kill(g, dir, 'knife'); return; }
+    let dealt = damage * (vol.zone === 'head' ? m.head : vol.zone === 'limb' ? m.limb : m.torso);
     if (vol.zone === 'helmet') { g.helmet = false; vol.enabled = false; dealt = b.pen < 0.6 ? 6 : 0; this.d.bus.emit('helmet', { id: g.id, pos: { ...at }, dir: { ...dir } }); } // the round goes on into the head unless a pistol fired it
     if (!mine) dealt *= 0.25;
     if (mine && g.state === 'Surrendered') { this.d.bus.emit('shame', { reason: 'He had surrendered.' }); }
@@ -424,7 +460,7 @@ export class Guards {
   private nearMisses(): void {
     const p = this.d.player;
     for (const b of this.d.bullets.pool) {
-      if (!b.active || b.time > 1.5) continue;
+      if (!b.active || b.steel || b.time > 1.5) continue;
       const mx = b.pos.x - b.prev.x, my = b.pos.y - b.prev.y, mz = b.pos.z - b.prev.z, L = mx * mx + my * my + mz * mz; if (L < 1e-6) continue;
       const miss = (x: number, y: number, z: number): number => { const k = ((x - b.prev.x) * mx + (y - b.prev.y) * my + (z - b.prev.z) * mz) / L; return k < 0 || k > 1 ? 99 : Math.hypot(b.prev.x + mx * k - x, b.prev.y + my * k - y, b.prev.z + mz * k - z); };
       if (b.owner !== PLAYER) { if (miss(p.pos.x, p.pos.y + p.eye, p.pos.z) < 2.2) this.d.bus.emit('whizz', { pos: { ...b.pos }, speed: Math.sqrt(L) * 60 }); continue; }

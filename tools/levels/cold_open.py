@@ -210,27 +210,27 @@ cam('cam-pool','Camera seven, motor pool',41.9,3.3,14.6,60,80,17,22)
 
 # --- Men --------------------------------------------------------------------------------------------
 def s(x,z,wait=0,do='walk',yaw=None,y=None,**k): return {'p':[round(x,2),round((g(x,z) if y is None else y)+.02,2),round(z,2)],'wait':wait,'do':do,**({'yaw':yaw} if yaw is not None else {}),**k}
-def man(id,name,nerve,helmet,route,weapon='volk',role=None,radio=True): return {'id':id,'name':name,'weapon':weapon,'nerve':nerve,'radio':radio,'helmet':helmet,**({'role':role} if role else {}),'route':route}
+def man(id,name,nerve,helmet,route,weapon='volk',role=None,radio=True,carries=None): return {'id':id,'name':name,'weapon':weapon,'nerve':nerve,'radio':radio,'helmet':helmet,**({'carries':carries} if carries else {}),**({'role':role} if role else {}),'route':route}
 def bed_(b,x,z): return {**s(x,z,999,'sleep',180,.05),'bed':b}
 C=COMMS+.04; TW,TE=(-62,-14),(64,-14)
 men=[
  man('first','Toll',.3,False,[s(-101,-56.5,70,'smoke',-100),s(-97.5,-56,16,'look',-60)],'sable'),
- man('gate-a','Varro',.7,True,[s(-2.4,46.6,40,'look',180),s(-2.6,46.2,25,'smoke',150)],role='post'),
- man('gate-b','Brenn',.5,True,[s(3,45.6,26,'talk',90),s(7.4,40,0),s(20,40.4,8,'look',180),s(8,38,0)]),
- man('west-tower','Ilvar',.9,True,[s(TW[0]-.6,TW[1]-.6,16,'look',70,TH),s(TW[0]-.5,TW[1]+.7,14,'look',130,TH),s(TW[0]+.3,TW[1]-.7,14,'look',-20,TH)],role='post'),
- man('east-tower','Corvin',.8,True,[s(TE[0]+.6,TE[1]+.6,16,'look',-60,TH),s(TE[0]+.4,TE[1]-.7,14,'look',30,TH),s(TE[0]-.4,TE[1]+.7,14,'look',150,TH)],role='post'),
- man('west','Adrik',.6,True,[s(-70,44,6,'look',90),s(-71,14,5,'look',90),s(-70.4,-24,0),s(-67,-47,7,'look',60),s(-54,-48.4,0),s(-33,-45,5,'smoke',0),s(-50,-24,0),s(-48,18,4,'look',90),s(-50,40,0)]),
- man('east','Ostan',.6,True,[s(69,45,6,'look',-90),s(70.4,10,5,'look',-90),s(70,-26,0),s(68,-46,7,'look',0),s(42,-47,5,'look',0),s(38,-28,0),s(53,-8,4,'smoke',90),s(55,28,0),s(40,42,5,'look',180)]),
+ man('gate-a','Varro',.7,True,[s(-2.4,46.6,40,'look',180),s(-2.6,46.2,25,'smoke',150)],role='post',weapon='mora'),
+ man('gate-b','Brenn',.5,True,[s(3,45.6,26,'talk',90),s(7.4,40,0),s(20,40.4,8,'look',180),s(8,38,0)],carries='smoke'),
+ man('west-tower','Ilvar',.9,True,[s(TW[0]-.6,TW[1]-.6,16,'look',70,TH),s(TW[0]-.5,TW[1]+.7,14,'look',130,TH),s(TW[0]+.3,TW[1]-.7,14,'look',-20,TH)],role='post',weapon='halberd'),
+ man('east-tower','Corvin',.8,True,[s(TE[0]+.6,TE[1]+.6,16,'look',-60,TH),s(TE[0]+.4,TE[1]-.7,14,'look',30,TH),s(TE[0]-.4,TE[1]+.7,14,'look',150,TH)],role='post',weapon='halberd'),
+ man('west','Adrik',.6,True,[s(-70,44,6,'look',90),s(-71,14,5,'look',90),s(-70.4,-24,0),s(-67,-47,7,'look',60),s(-54,-48.4,0),s(-33,-45,5,'smoke',0),s(-50,-24,0),s(-48,18,4,'look',90),s(-50,40,0)],carries='frag'),
+ man('east','Ostan',.6,True,[s(69,45,6,'look',-90),s(70.4,10,5,'look',-90),s(70,-26,0),s(68,-46,7,'look',0),s(42,-47,5,'look',0),s(38,-28,0),s(53,-8,4,'smoke',90),s(55,28,0),s(40,42,5,'look',180)],carries='smoke'),
  man('fire-a','Dorn',.25,False,[s(1.0,-11.2,60,'talk',140),s(9.5,-12,0),s(11.6,-26,8,'look',0),s(6,-16,0)]),
- man('fire-b','Kessel',.8,True,[s(-1.0,-11.0,60,'warm',-130),s(-9,-18,0),s(-22,-22,6,'look',180),s(-12,-14,0)]),
+ man('fire-b','Kessel',.8,True,[s(-1.0,-11.0,60,'warm',-130),s(-9,-18,0),s(-22,-22,6,'look',180),s(-12,-14,0)],weapon='mora'),
  man('cook','Pell',.2,False,[s(26.6,-33.4,50,'lean',-90,.04),s(20,-34.4,40,'warm',180,.04)],'sable'),
- man('mechanic','Fenn',.3,False,[s(43.6,16.4,55,'repair',-90),s(48.6,23.0,35,'repair',180),s(36,30,6,'smoke',90)],'sable'),
+ man('mechanic','Fenn',.3,False,[s(43.6,16.4,55,'repair',-90),s(48.6,23.0,35,'repair',180),s(36,30,6,'smoke',90)],'brandt'),
  man('technician','Ruvo',.35,False,[s(-60,34.2,45,'repair',0,.04),s(-51,30,0),s(-49,8,6,'smoke',-90),s(-18,-6,0),s(-14,14,8,'look',180),s(-50,29,0)],'sable','technician'),
  man('operator','Lask',.4,False,[s(11,-97.2,600,'look',0,C)],'sable','operator'),
- man('inside','Orrin',.6,False,[s(9.6,-91.4,30,'lean',-90,C),s(12,-94,0,y=C),s(28.6,-94,9,'look',90,C),s(25,-92,0,y=C),s(27.4,-91.2,22,'look',180,C),s(20,-94,0,y=C)]),
- man('terrace','Jorin',.7,True,[s(13,-85.2,24,'look',180),s(35,-86,4,'look',180),s(39,-100.6,6,'look',-90),s(21,-102.6,30,'smoke',62),s(2.6,-101.6,0),s(-6,-94,7,'look',90),s(1.6,-86,0)]),
- man('ramp','Tavik',.5,True,[s(57,-86,16,'look',180),s(66,-84,8,'look',-90),s(60,-100,10,'look',0)]),
- man('dome','Harl',.7,True,[s(41,-156,7,'smoke',-60),s(24,-166.8,6,'look',180),s(4,-160,6,'look',90),s(6,-141,0),s(9.5,-135.4,0),s(18.4,-135.6,16,'look',180),s(36,-137,0)]),
+ man('inside','Orrin',.6,False,[s(9.6,-91.4,30,'lean',-90,C),s(12,-94,0,y=C),s(28.6,-94,9,'look',90,C),s(25,-92,0,y=C),s(27.4,-91.2,22,'look',180,C),s(20,-94,0,y=C)],weapon='kestrel',carries='flash'),
+ man('terrace','Jorin',.7,True,[s(13,-85.2,24,'look',180),s(35,-86,4,'look',180),s(39,-100.6,6,'look',-90),s(21,-102.6,30,'smoke',62),s(2.6,-101.6,0),s(-6,-94,7,'look',90),s(1.6,-86,0)],weapon='halberd'),
+ man('ramp','Tavik',.5,True,[s(57,-86,16,'look',180),s(66,-84,8,'look',-90),s(60,-100,10,'look',0)],weapon='kestrel',carries='smoke'),
+ man('dome','Harl',.7,True,[s(41,-156,7,'smoke',-60),s(24,-166.8,6,'look',180),s(4,-160,6,'look',90),s(6,-141,0),s(9.5,-135.4,0),s(18.4,-135.6,16,'look',180),s(36,-137,0)],weapon='halberd',carries='frag'),
  man('sleeper-a','Maro',.4,False,[bed_(A[0],A[0][0]-.1,-32.2)]), man('sleeper-b','Sorin',.5,False,[bed_(A[2],A[2][0],-32.2)]),
  man('sleeper-c','Bask',.4,False,[bed_(B[0],B[0][0]-.1,-34.2)]), man('sleeper-d','Edran',.6,False,[bed_(B[1],B[1][0],-34.2)]),
  man('driver','Wenn',.2,False,[s(24,24.6,30,'smoke',90),s(20,-32,60,'warm',180,.04),s(27,31,20,'look',0)],'sable','driver')]
@@ -275,7 +275,7 @@ L={'name':'cold_open','title':'COLD OPEN','lead':'A radar on the summer pasture 
  'signs':[{'t':'STOP','p':[-3.6,1.7,50.22],'r':0,'w':.8},{'t':'COMMS','p':[13.6,COMMS+2.2,-87.98],'r':0,'w':1.1},{'t':'NO ENTRY','p':[18.4,DOME+2.2,-137.98],'r':0,'w':1.2},{'t':'POWER','p':[-55.98,1.9,32.4],'r':90,'w':1.0},{'t':'MESS','p':[20,2.3,-29.98],'r':0,'w':1.0}],'flags':[],'lamps':lamps,
  'pines':[{'x':[-175,-80],'z':[-56,230],'n':900},{'x':[80,210],'z':[-120,140],'n':620},{'x':[-80,-9],'z':[60,230],'n':430},{'x':[10,210],'z':[70,250],'n':900},{'x':[-175,-90],'z':[-200,-70],'n':240},{'x':[-90,200],'z':[-205,-178],'n':70},{'x':[-14,64],'z':[-130,-112],'n':40},{'x':[-560,560],'z':[-560,560],'n':2600}],
  'zones':zones+[{'a':'forest','min':[-270,-20,56],'max':[270,60,300]},{'a':'forest','min':[-270,-20,-52],'max':[-80,60,56]},{'a':'forest','min':[80,-20,-250],'max':[270,60,56]}],
- 'covers':covers+[{'min':[T0,CY-1,CZ-.8],'max':[T1,CY+1.4,CZ+.8],'sky':.12}],'kit':{'shepherd':8},'guards':men,'alarms':[[-5.33,1.35,47.4],[17.4,1.35,-29.9],[10.9,COMMS+1.35,-87.9]],
+ 'covers':covers+[{'min':[T0,CY-1,CZ-.8],'max':[T1,CY+1.4,CZ+.8],'sky':.12}],'kit':{'shepherd':8,'thrown':2},'guards':men,'alarms':[[-5.33,1.35,47.4],[17.4,1.35,-29.9],[10.9,COMMS+1.35,-87.9]],
  'hides':[{'id':i,'p':[x,round(g(x,z)+.02 if i!='stores' else COMMS+.06,2),z],'label':t} for i,x,z,t in hides],'doors':doors,'mission':mission,'chatter':chatter}
 if __name__=='__main__':
     json.dump(L,open(sys.argv[1],'w',encoding='utf8',newline='\n'),separators=(',',':'),ensure_ascii=False); print(len(K.S),'solids',len(K.M),'models',len(men),'men', 'rope',RAPPEL['h'],'top',TOP,'cairn',EX)

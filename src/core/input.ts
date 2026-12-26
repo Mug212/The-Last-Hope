@@ -67,6 +67,8 @@ export class Input {
     if (a === 'glass') c.glass = true;
     if (a === 'map') c.map = true;
     if (a === 'drone') c.drone = true;
+    if (a === 'toss') c.toss = true;
+    if (a === 'tossKind') c.tossKind = true;
     if (a.startsWith('slot')) c.slot = Number(a.slice(4));
   }
 

@@ -3,13 +3,13 @@ import { storage } from './safe';
 export const actions = {
   forward: 'Forward', back: 'Back', left: 'Left', right: 'Right', sprint: 'Sprint, hold breath', gait: 'Walk or run', crouch: 'Crouch', prone: 'Prone', hop: 'Climb, hop',
   leanL: 'Lean left', leanR: 'Lean right', fire: 'Fire', aim: 'Aim', reload: 'Reload', mode: 'Fire mode', interact: 'Use', heal: 'Med-syringe', glass: 'Binoculars', map: 'Map', drone: 'Camera drone',
-  slot1: 'The Shepherd', slot2: 'Sable-9 SD', slot3: 'AR-74 Volk', slot4: 'Longinus .338',
+  slot1: 'The Shepherd', slot2: 'Pistols', slot3: 'Rifles', slot4: 'Longinus .338', slot5: 'Close range guns', slot6: 'Knives', toss: 'Throw a grenade', tossKind: 'Other grenade',
 } as const;
 export type Action = keyof typeof actions;
 export const defaultKeys: Record<Action, string> = {
   forward: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD', sprint: 'ShiftLeft', gait: 'KeyX', crouch: 'KeyC', prone: 'KeyZ', hop: 'Space',
   leanL: 'KeyQ', leanR: 'KeyE', fire: 'Mouse0', aim: 'Mouse2', reload: 'KeyR', mode: 'KeyB', interact: 'KeyF', heal: 'KeyH', glass: 'KeyV', map: 'KeyM', drone: 'KeyT',
-  slot1: 'Digit1', slot2: 'Digit2', slot3: 'Digit3', slot4: 'Digit4',
+  slot1: 'Digit1', slot2: 'Digit2', slot3: 'Digit3', slot4: 'Digit4', slot5: 'Digit5', slot6: 'Digit6', toss: 'KeyG', tossKind: 'KeyY',
 };
 export interface Settings {
   sensitivity: number; scopeSensitivity: number; fov: number; volume: number; bob: number; stride: 'real' | 'steady';

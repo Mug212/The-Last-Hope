@@ -12,12 +12,12 @@ import type { Player } from './player';
 import type { Target } from './scout';
 import { Truck, type TruckSpec } from './truck';
 import type { HitVolumes } from './volumes';
-import type { SimEvents, StaticWorld, WeaponId } from './world';
+import type { GrenadeKind, SimEvents, StaticWorld, WeaponId } from './world';
 import type { UsePoint } from './sim';
 
 export interface StartSpec { id: string; title: string; text: string; p: V3; yaw: number; clock: number }
 /** Things that can be worked by hand. `gives` belongs to `take`. */
-export interface DeviceSpec { id: string; kind: 'generator' | 'fuse' | 'server' | 'radar' | 'terminal' | 'take'; at: V3; yaw: number; hold: number; label: string; gives?: WeaponId | 'syringe' }
+export interface DeviceSpec { id: string; kind: 'generator' | 'fuse' | 'server' | 'radar' | 'terminal' | 'take'; at: V3; yaw: number; hold: number; label: string; gives?: WeaponId | GrenadeKind | 'syringe' }
 export interface ObjectiveSpec { id: string; text: string; done: 'copy' | 'radar' }
 export interface MissionSpec {
   starts: StartSpec[]; doors: DoorSpec[]; wire: WireSpec[]; cameras: CameraSpec[]; devices: DeviceSpec[]; objectives: ObjectiveSpec[]; truck: TruckSpec | null;
@@ -29,7 +29,7 @@ export interface MissionSpec {
   bounds: [number, number, number, number];
 }
 export type Circuit = 'main' | 'comms';
-export interface MissionDeps { bus: Bus<SimEvents>; physics: Physics; world: StaticWorld; volumes: HitVolumes; leaves: Foliage; lights: Lights; player: Player; guards: Guards; take(id: WeaponId): void }
+export interface MissionDeps { bus: Bus<SimEvents>; physics: Physics; world: StaticWorld; volumes: HitVolumes; leaves: Foliage; lights: Lights; player: Player; guards: Guards; take(id: WeaponId | GrenadeKind): void }
 
 /** The base as one machine, and what Yusuf came to do in it. */
 export class Mission {
