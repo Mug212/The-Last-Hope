@@ -195,7 +195,7 @@ export class Landscape {
     const names = ['young_a', 'young_b', 'young_c', 'tall_a', 'tall_b', 'tall_c'], tex = this.a.tree, near = 'smoothstep(treeD * .84, treeD, distance(vW.xz, eye.xz))';
     const mats = (['young', 'tall'] as const).map((k) => [
       dress(new MeshStandardMaterial({ map: tex[`${k}_leaf`], alphaTest: 0.42, side: DoubleSide, vertexColors: true, roughness: 0.9 }), {
-        key: 'leaf', head: 'uniform float treeD; uniform vec3 eye; float white;',
+        key: 'leaf', matt: this.a.summer, head: 'uniform float treeD; uniform vec3 eye; float white;',
         colour: this.a.summer ? `if (${near} > grain(gl_FragCoord.xy)) discard; ${GREEN_LEAF('vColor.r')}` : `if (${near} > grain(gl_FragCoord.xy)) discard; { vec4 q = texture2D(tNoise, vW.xz / 3.1 + vW.y * .21); white = smoothstep(.38, 1., normalize(vNw).y * .8 + q.b * .5 + q.g * .35 - .25) * smoothstep(.3, .85, vColor.r); float g_ = dot(diffuseColor.rgb, vec3(.3, .6, .1)); diffuseColor.rgb = mix(mix(vec3(g_), diffuseColor.rgb, .6) * vec3(.74, .84, .78), vec3(.80, .83, .88), white * .62); }`,
         normal: 'normal = normalize(vNormal);',
       }),
@@ -208,7 +208,7 @@ export class Landscape {
     this.groves.push(this.grove(0, [12.136, 11.726, 9.998, 19.523, 14.547, 15.272], tex.far, tex.far_n));
     const L = this.a.green; if (!L) return;
     // Broadleaf trees: the same way of drawing, with their own leaves
-    const leaf = dress(new MeshStandardMaterial({ map: L.leaf, color: new Color(1.55, 1.55, 1.55), alphaTest: 0.4, side: DoubleSide, vertexColors: true, roughness: 0.85 }), { key: 'broad', head: 'uniform float treeD; uniform vec3 eye;', colour: `if (${near} > grain(gl_FragCoord.xy)) discard; ${GREEN_LEAF('vColor.r', true)}`, normal: 'normal = normalize(vNormal);' }), bark = dress(new MeshStandardMaterial({ map: L.wood, vertexColors: true, roughness: 0.95 }), { key: 'broad-bark', head: 'uniform float treeD; uniform vec3 eye;', colour: `if (${near} > grain(gl_FragCoord.xy)) discard;` });
+    const leaf = dress(new MeshStandardMaterial({ map: L.leaf, color: new Color(1.55, 1.55, 1.55), alphaTest: 0.4, side: DoubleSide, vertexColors: true, roughness: 0.85 }), { key: 'broad', matt: true, head: 'uniform float treeD; uniform vec3 eye;', colour: `if (${near} > grain(gl_FragCoord.xy)) discard; ${GREEN_LEAF('vColor.r', true)}`, normal: 'normal = normalize(vNormal);' }), bark = dress(new MeshStandardMaterial({ map: L.wood, vertexColors: true, roughness: 0.95 }), { key: 'broad-bark', head: 'uniform float treeD; uniform vec3 eye;', colour: `if (${near} > grain(gl_FragCoord.xy)) discard;` });
     ['walnut', 'poplar', 'apricot'].forEach((n, k) => this.scatterTrees(6 + k, (L.trees.get(n)!.children as Mesh[]).map((c, i) => ({ g: c.geometry, m: i === 1 ? leaf : bark })), k === 2 ? 5 : 10));
     this.groves.push(this.grove(6, [20.89, 17.912, 12.694], L.far, L.far_n));
   }
@@ -227,7 +227,7 @@ export class Landscape {
       vec2 c0 = position.xy; vec3 put = at.xyz + right * c0.x * at.w * .5 + vec3(0., (c0.y - .005) * at.w, 0.); vec2 in0 = vec2((c0.x + .5) * .98 + .01, (kind.x + 1. - (c0.y * .99 + .005)) / ${rows});
       vA = vec2((mod(i0, 8.) + in0.x) / 8., in0.y); vB = vec2((mod(i0 + 1., 8.) + in0.x) / 8., in0.y); vMix = f0;`;
     const m = dress(new MeshStandardMaterial({ roughness: 0.95, side: DoubleSide }), {
-      key: `far-tree-${first}`, uniforms: { tC: { value: tC }, tN: { value: tN } },
+      key: `far-tree-${first}`, matt: this.a.summer, uniforms: { tC: { value: tC }, tN: { value: tN } },
       vhead: 'attribute vec4 at; attribute vec3 kind; uniform float treeD; uniform vec3 eye; varying vec2 vA, vB; varying float vMix, vYaw, vNear, vTone;',
       place: `${face('eye - at.xyz')} transformed = put; vYaw = kind.y; vTone = kind.z; vNear = smoothstep(treeD * .84, treeD, distance(at.xz, eye.xz)); if (vNear <= 0.) transformed = vec3(0., -999., 0.);`,
       head: 'uniform sampler2D tC, tN; varying vec2 vA, vB; varying float vMix, vYaw, vNear, vTone; vec4 fn;',
@@ -317,7 +317,7 @@ export class Landscape {
       if (r() < 0.35) { const a = r() * 6.28, d = 0.6 + r() * 2.2; put(10 + Math.floor(r() * 3), tree.x + Math.sin(a) * d, tree.z + Math.cos(a) * d, 0.7 + r() * 0.8); }
       if (land.at(tree.x, tree.z, 3) < 0.55 && r() < 0.5) for (let i = 1 + Math.floor(r() * 3); i > 0; i--) { const a = r() * 6.28, d = 0.9 + r() * 2.4, k = r(); put(k < 0.55 ? 5 + Math.floor(r() * 3) : k < 0.8 ? 3 + Math.floor(r() * 2) : 8 + Math.floor(r() * 2), tree.x + Math.sin(a) * d, tree.z + Math.cos(a) * d, 0.55 + r() * 0.65); }
     }
-    const leafy = dress(new MeshStandardMaterial({ map: G.plant, alphaTest: 0.4, side: DoubleSide, vertexColors: true, roughness: 0.8 }), { key: 'plants', colour: `diffuseColor.rgb *= .75 + .55 * texture2D(tNoise, vW.xz / 7.).g; ${GREEN_LEAF('vColor.r', true)}`, normal: 'normal = normalize(vNormal);' }), twig = this.snowy((this.a.nature.get('branch_a')!).material as Material, -0.1, 'twig', 0.35);
+    const leafy = dress(new MeshStandardMaterial({ map: G.plant, alphaTest: 0.4, side: DoubleSide, vertexColors: true, roughness: 0.8 }), { key: 'plants', matt: true, colour: `diffuseColor.rgb *= .75 + .55 * texture2D(tNoise, vW.xz / 7.).g; ${GREEN_LEAF('vColor.r', true)}`, normal: 'normal = normalize(vNormal);' }), twig = this.snowy((this.a.nature.get('branch_a')!).material as Material, -0.1, 'twig', 0.35);
     names.forEach((n, k) => { if (!lists[k]!.length) return; const src = (k > 9 ? this.a.nature : G.plants).get(n)!, sc = new Scatter(new Float32Array(ats[k]!), lists[k]!, [{ g: src.geometry, m: k > 9 ? twig : leafy }], k > 9 ? 90 : k === 2 || k === 9 ? 60 : 170, 1.2, false); this.small.push(sc); this.scene.add(...sc.meshes); });
   }
 
@@ -362,7 +362,7 @@ export class Landscape {
 const solid = new MeshBasicMaterial({ side: DoubleSide });
 interface Grove { g: InstancedBufferGeometry; at: Float32Array; kind: Float32Array; order: Uint32Array; dist: Float32Array }
 /** Living leaves: deep green, a warmer tone in patches, and the sun shining through towards the eye. */
-const GREEN_LEAF = (depth: string, broad = false): string => `{ vec4 q = texture2D(tNoise, vW.xz / 41.); float g_ = dot(diffuseColor.rgb, vec3(.3, .6, .1)); diffuseColor.rgb = mix(vec3(g_), diffuseColor.rgb, ${broad ? '.76' : '.88'}) * mix(${broad ? 'vec3(.52, .63, .38), vec3(.82, .78, .43)' : 'vec3(.36, .53, .27), vec3(.55, .63, .29)'}, smoothstep(.3, .75, q.g)); float s_ = max(dot(normalize(vW - cameraPosition), sunDir), 0.); diffuseColor.rgb *= 1. + 1.4 * s_ * s_ * s_ * s_ * ${depth}; }`;
+const GREEN_LEAF = (depth: string, broad = false): string => `{ vec4 q = texture2D(tNoise, vW.xz / 41.); float g_ = dot(diffuseColor.rgb, vec3(.3, .6, .1)); diffuseColor.rgb = mix(vec3(g_), diffuseColor.rgb, ${broad ? '.64' : '.86'}) * mix(${broad ? 'vec3(.52, .63, .38), vec3(.82, .78, .43)' : 'vec3(.36, .53, .27), vec3(.55, .63, .29)'}, smoothstep(.3, .75, q.g)); float s_ = max(dot(normalize(vW - cameraPosition), sunDir), 0.); diffuseColor.rgb *= 1. + 1.4 * s_ * s_ * s_ * s_ * ${depth}; }`;
 /** Fair-weather clouds over the photographed sky, thicker towards the mountains. */
 const CLOUDS = `{ float h = max(n.y, .02); vec2 q = n.xz / (h + .16); float f = texture2D(tNoise, q * .035 + vec2(.13, .4)).r * .55 + texture2D(tNoise, q * .09 + .3).g * .32 + texture2D(tNoise, q * .31).b * .13 + texture2D(tNoise, q * 1.1).a * .05; float m = smoothstep(.55, .72, f) * smoothstep(.0, .10, n.y); float lit_ = smoothstep(.78, .5, f + texture2D(tNoise, q * .09 + .3 + sunDir.xz * .012).g * .12); c = mix(vec3(.40, .53, .68), vec3(.085, .20, .46), pow(clamp(n.y * 1.15, 0., 1.), .55)) * 1.05; c = mix(c, mix(vec3(.42, .46, .54), vec3(1.05, .98, .88), lit_), m * .92); }`;
 /** Light thrown back by grass and earth instead of snow. */

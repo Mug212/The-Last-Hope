@@ -80,7 +80,7 @@ export class View {
     this.scene.add(this.sun, this.sun.target, this.camera, this.figure.root, this.figure.ropes);
     this.land = new Landscape(this.scene, level, assets, this.reach, grade === 'low', grade); this.buildStatic(); this.buildProps(); furnish(this.scene, level.file.models ?? [], assets, (g) => this.land.cast(g), (q) => this.insideOf(q) > 0, this.reach, grade === 'low');
     if (level.file.targets.length) this.buildBoard();
-    this.snow = this.buildSnow(); if (assets.summer && grade !== 'low') this.shafts = new Shafts(this.scene, level, grade === 'high' ? 90 : 55);
+    this.snow = this.buildSnow(); if (assets.summer && grade !== 'low') this.shafts = new Shafts(this.scene, level, grade === 'high' ? 420 : 260);
     this.targets = new TargetsView(this.scene, level.sim.targets, assets);
     this.effects = new Effects(this.scene, level.sim.world, level.sim.bullets, this.targets);
     this.lamps = new LampLights(this.scene, level.sim.lights.lamps, this.effects, (q) => this.insideOf(q) > 0, grade === 'low' ? 1 : undefined, this.night); this.prints = new Prints(this.scene, level.sim.tracks, () => level.sim.player.yaw); this.soldiers = new Soldiers(this.scene, level.sim, assets, this.effects);

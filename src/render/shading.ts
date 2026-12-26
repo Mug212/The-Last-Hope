@@ -121,6 +121,8 @@ export interface Dress {
   place?: string;
   /** Baked sun on this surface, as an expression. Defaults to the valley shadow. */
   sun?: string; key: string;
+  /** Leaves and grass: their soft normals would mirror the pale sky at every edge, as if they were wet. */
+  matt?: boolean;
 }
 /** Light from the whole sky as two colours, for the short shader. */
 export function skyTint(faces: { mipmaps: { data: Uint16Array }[] }[], power: number): void {
@@ -149,6 +151,7 @@ export function dress<M extends Material>(given: M, o: Dress): M {
       .replace('#include <color_fragment>', `#include <color_fragment>\n${o.colour ?? ''}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${o.rough ?? ''}`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${o.normal ?? ''}`)
+      .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>\n${o.matt && !plain ? 'material.specularColor = material.specularColorBlended = vec3(.012); material.specularF90 = .05;' : ''}`)
       .replace('#include <lights_fragment_begin>', `float valleySun = ${o.sun ?? 'farSun(vW, .0011)'}, roofShare = skyShare(vW);\n` + LIGHTS + `
 #ifdef NIGHT
   reflectedLight.directDiffuse += diffuseColor.rgb * (1. - .6 * metalnessFactor) * .3183 * lampLight(vW, inverseTransformDirection(normal, viewMatrix));

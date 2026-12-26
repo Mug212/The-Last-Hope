@@ -24,7 +24,7 @@ export class Meadow {
     const g = new InstancedBufferGeometry(); g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3)); g.setAttribute('normal', new BufferAttribute(new Float32Array(pos.length).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3)); g.setAttribute('blade', new BufferAttribute(new Float32Array(blade), 4)); g.setIndex(idx);
     const cell = new Float32Array(F.n * F.n * 2); for (let i = 0; i < F.n * F.n; i++) { cell[i * 2] = i % F.n; cell[i * 2 + 1] = Math.floor(i / F.n); } g.setAttribute('cell', new InstancedBufferAttribute(cell, 2)); g.instanceCount = F.n * F.n; g.boundingSphere = new Sphere(new Vector3(side / 2, 0, side / 2), side * 0.71 + 2.5);
     const m = dress(new MeshStandardMaterial({ roughness: 0.8, side: DoubleSide }), {
-      key: 'meadow', uniforms: this.uniforms,
+      key: 'meadow', matt: true, uniforms: this.uniforms,
       vhead: `attribute vec4 blade; attribute vec2 cell; uniform sampler2D tLand, tNoise; uniform vec4 landBox; uniform vec3 eye, gust; uniform float reach, tick; varying vec4 vG;
         vec4 toss(vec2 p){ vec4 q = fract(vec4(p.xyx, p.y) * vec4(.1031, .1030, .0973, .1099)); q += dot(q, q.wzxy + 33.33); return fract((q.xxyz + q.yzzw) * q.zywx); }`,
       place: `{ vec2 org = modelMatrix[3].xz, id = floor(org / ${F.gap.toFixed(3)} + .5) + cell; vec4 h = toss(id); float c_ = cos(h.z * 6.283), s_ = sin(h.z * 6.283); vec2 root = (id + h.xy) * ${F.gap.toFixed(3)} + mat2(c_, s_, -s_, c_) * blade.xy;
