@@ -22,7 +22,7 @@ const UP = new Vector3(0, 1, 0);
 class Scatter {
   readonly meshes: InstancedMesh[];
   private near: number[] = [];
-  constructor(private at: Float32Array, private matrices: Matrix4[], parts: { g: BufferGeometry; m: Material }[], capacity: number, private radius: number, shadow: boolean) {
+  constructor(private at: Float32Array, private matrices: Matrix4[], parts: { g: BufferGeometry; m: Material }[], capacity: number, private radius: number, shadow: boolean, private from = 0, private to = 1e9) {
     this.meshes = parts.map(({ g, m }) => { const i = new InstancedMesh(g, m, Math.max(1, Math.min(capacity, matrices.length))); i.count = 0; i.frustumCulled = false; i.castShadow = shadow; i.receiveShadow = true; return i; });
   }
   gather(eye: Vector3, reach: number): void { this.near.length = 0; const n = this.matrices.length; for (let i = 0; i < n; i++) { const x = this.at[i * 3]! - eye.x, z = this.at[i * 3 + 2]! - eye.z; if (x * x + z * z < reach * reach) this.near.push(i); } }
@@ -30,8 +30,8 @@ class Scatter {
     let n = 0; const cap = this.meshes[0]!.instanceMatrix.count;
     for (const i of this.near) {
       if (n >= cap) break;
-      const x = this.at[i * 3]!, y = this.at[i * 3 + 1]!, z = this.at[i * 3 + 2]!; ball.center.set(x, y, z); ball.radius = this.radius;
-      if (!view.intersectsSphere(ball) && Math.hypot(x - eye.x, z - eye.z) > always) continue;
+      const x = this.at[i * 3]!, y = this.at[i * 3 + 1]!, z = this.at[i * 3 + 2]!; ball.center.set(x, y, z); ball.radius = this.radius; const d = Math.hypot(x - eye.x, z - eye.z); if (d < this.from || d >= this.to) continue;
+      if (!view.intersectsSphere(ball) && d > always) continue;
       for (const m of this.meshes) m.setMatrixAt(n, this.matrices[i]!); n++;
     }
     for (const m of this.meshes) { m.count = n; m.visible = n > 0; m.instanceMatrix.needsUpdate = true; }
@@ -318,7 +318,8 @@ export class Landscape {
       if (land.at(tree.x, tree.z, 3) < 0.55 && r() < 0.5) for (let i = 1 + Math.floor(r() * 3); i > 0; i--) { const a = r() * 6.28, d = 0.9 + r() * 2.4, k = r(); put(k < 0.55 ? 5 + Math.floor(r() * 3) : k < 0.8 ? 3 + Math.floor(r() * 2) : 8 + Math.floor(r() * 2), tree.x + Math.sin(a) * d, tree.z + Math.cos(a) * d, 0.55 + r() * 0.65); }
     }
     const leafy = dress(new MeshStandardMaterial({ map: G.plant, alphaTest: 0.4, side: DoubleSide, vertexColors: true, roughness: 0.8 }), { key: 'plants', matt: true, colour: `diffuseColor.rgb *= .75 + .55 * texture2D(tNoise, vW.xz / 7.).g; ${GREEN_LEAF('vColor.r', true)}`, normal: 'normal = normalize(vNormal);' }), twig = this.snowy((this.a.nature.get('branch_a')!).material as Material, -0.1, 'twig', 0.35);
-    names.forEach((n, k) => { if (!lists[k]!.length) return; const src = (k > 9 ? this.a.nature : G.plants).get(n)!, sc = new Scatter(new Float32Array(ats[k]!), lists[k]!, [{ g: src.geometry, m: k > 9 ? twig : leafy }], k > 9 ? 90 : k === 2 || k === 9 ? 60 : 170, 1.2, false); this.small.push(sc); this.scene.add(...sc.meshes); });
+    names.forEach((n, k) => { if (!lists[k]!.length) return; const g = (k > 9 ? this.a.nature : G.plants).get(n)!.geometry, cap = k > 9 ? 90 : k === 2 || k === 9 ? 60 : 170, thin = k < 10 ? plainer(g, 0.35, 0.05) : null, at = new Float32Array(ats[k]!), m = k > 9 ? twig : leafy, turn = thin ? 15 : 1e9;
+      const add = (g: BufferGeometry, from: number, to: number): void => { const sc = new Scatter(at, lists[k]!, [{ g, m }], cap, 1.2, false, from, to); this.small.push(sc); this.scene.add(...sc.meshes); }; add(g, 0, turn); if (thin) add(thin, turn, 1e9); });
   }
 
   /** Add something fixed to the valley's shadow. */

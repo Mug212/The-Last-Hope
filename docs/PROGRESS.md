@@ -72,7 +72,21 @@
 - All sound except the guards' voices is synthesised, and no person has listened to any of it yet
 - Dying in the outpost or the yard starts the place again. The Kalimah scene belongs to missions and is not in the game yet
 
-## Measured (2026-12-26, this laptop, Full HD, `npm run perf`)
+## Measured in Phase 4 (2026-12-26, this laptop, Full HD, time to draw one still picture)
+
+| The green outpost | Low, Intel UHD | Medium, GTX 1650 |
+|---|---|---|
+| Gate | 12.3 ms, 116 draws, 348k | 10.2 ms, 223 draws, 847k |
+| Edge of the wood | 15.3 ms, 143 draws, 485k | 14.7 ms, 246 draws, 911k |
+| Deep in the wood | 23.2 ms, 85 draws, 472k | 17.2 ms, 128 draws, 1,184k |
+| Village | 14.1 ms, 102 draws, 297k | 10.9 ms, 218 draws, 894k |
+
+- COLD OPEN on Medium: ridge 13.4 ms with 393 draws and 830k triangles, yard 10.1 ms. Not measured again on Low.
+- Medium misses 60 FPS by half a millisecond deep in the wood. Low is above its 400k triangles in the wood, and still well above 30 FPS.
+- The finished build is 40.9 MB in all. 4.7 MB of that are the voices, which load after the game has started, and each place loads only what it needs. What a first visit really downloads still has to be measured against the 40 MB.
+- The simulation comes on top of these numbers. A whole firefight has not been measured since the new soldiers.
+
+## Measured in Phase 3 (2026-12-26, before the work on speed, `npm run perf`)
 
 | | Low, Intel UHD | Medium, GTX 1650 |
 |---|---|---|
