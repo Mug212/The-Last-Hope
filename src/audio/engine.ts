@@ -35,6 +35,9 @@ export class AudioEngine {
   private place: Acoustic = 'valley';
   private breathT = 0;
   private statics: StaticWorld | null = null;
+  /** Sounds that go on: fires and sirens. Each has its own place, and starts and stops by itself. */
+  private sources: { clip: string; at: V3; gain: number; ref: number; on: () => boolean; t: number; node?: { src: AudioBufferSourceNode; g: GainNode; f: BiquadFilterNode } }[] = [];
+  private pull: (() => number) | null = null; private pullT = 0;
 
   /** Build every synthetic clip. Yields between groups so the progress bar moves. */
   async synthesise(progress: (f: number) => void): Promise<void> {
@@ -43,7 +46,7 @@ export class AudioEngine {
     for (const w of ['shepherd', 'sable', 'volk', 'longinus'] as WeaponId[]) add(`gun_${w}`, w === 'volk' ? 5 : 3, (s) => gunshot(RATE, w, s));
     for (const s of steps) add(`step_${s}`, 6, (n) => footstep(RATE, s, n));
     for (const [k, f] of Object.entries(recipes)) add(k, /^hit|brass|ricochet|rung|cloth|rattle/.test(k) ? 4 : 2, (n) => f(RATE, n));
-    add('loop_wind', 1, () => loop(RATE, 'wind')); add('loop_zip', 1, () => loop(RATE, 'zip', 3));
+    add('loop_wind', 1, () => loop(RATE, 'wind')); add('loop_zip', 1, () => loop(RATE, 'zip', 3)); if (this.sources.some((s) => s.clip === 'loop_fire')) add('loop_fire', 1, () => loop(RATE, 'fire', 5)); if (this.sources.some((s) => s.clip === 'loop_siren')) add('loop_siren', 1, () => loop(RATE, 'siren', 6));
     for (const s of spaces) jobs.push(() => { this.ir.set(s, space(RATE, s)); });
     let t = performance.now();
     for (let i = 0; i < jobs.length; i++) {
@@ -162,9 +165,39 @@ export class AudioEngine {
       if (e.kind === 'mantle' && e.phase === 'start') { this.play('cloth', { bus: 'self' }); this.play('breath_out', { bus: 'self', gain: 0.8, rate: 1.3 }); }
       if (e.phase === 'rung' && e.kind !== 'zip') this.play(e.kind === 'ladder' ? 'rung' : 'rope', { at: me(), ref: 6 });
     });
+    // Soldiers: rifles heard through the valley, boots, handsets, and men going down
+    const sim = level.sim, far = (p: V3): number => Math.hypot(p.x - this.ear.x, p.y - this.ear.y, p.z - this.ear.z);
+    on('guardShot', (e) => { this.play(`gun_${e.weapon}`, { at: e.pos, gain: 1.9, ref: 24, send: 0.6 }); if (far(e.pos) < 7) this.deafen(0.35); });
+    on('whizz', (e) => this.play('crack', { at: e.pos, gain: 0.95, ref: 9, send: 0.12 }));
+    on('guardStep', (e) => this.play(`step_${stepOf[e.surface] ?? (e.surface as StepSurface)}`, { at: e.pos, gain: e.run ? 1.05 : 0.7, ref: 5, rate: 0.94, send: 0.05 }));
+    on('radio', (e) => { const n = e.phase === 'start' ? 'squelch' : e.phase === 'sent' ? 'squelch_end' : 'static'; this.play(n, { at: e.pos, ref: 3, gain: 0.9 }); if (sim.hasRadio && far(e.pos) > 9) this.play(n, { bus: 'self', gain: 0.4 }); });
+    on('guardDown', (e) => { if (e.how === 'knife') this.play('knife', { bus: 'self' }); this.play('fall', { at: e.pos, gain: e.how === 'knife' ? 0.5 : 0.95, ref: 6, delay: 0.12, send: 0.06 }); });
+    on('lamp', (e) => this.play('glass', { at: e.pos, ref: 10, rate: 1.2, send: 0.12 }));
+    on('take', () => { this.play('mag_out', { bus: 'self' }); this.play('cloth', { bus: 'self', delay: 0.15 }); });
+    on('drag', (e) => this.play('cloth', { bus: 'self', gain: 0.8, rate: e.on ? 0.8 : 1 })); this.pull = () => (sim.body ? Math.hypot(sim.player.vel.x, sim.player.vel.z) : 0);
+    this.drop = (p, s, hard, what) => { const soft = s === 'snow' || s === 'grass' || s === 'earth' || s === 'dirt'; this.play(soft ? 'hit_snow' : what === 'rifle' ? 'clatter' : 'hit_metal', { at: p, ref: 6, gain: Math.min(1, 0.25 + hard * 0.2), rate: what === 'helmet' ? 0.8 : 1, send: 0.05 }); };
+    for (const l of sim.lights.lamps) if (l.fire) this.sources.push({ clip: 'loop_fire', at: l.pos, gain: 0.55, ref: 2.4, on: () => true, t: 0 });
+    for (const a of sim.guards.alarm.spots) this.sources.push({ clip: 'loop_siren', at: { x: a.x, y: a.y + 2.6, z: a.z }, gain: 1.1, ref: 34, on: () => sim.guards.alarm.on, t: 0 });
     this.casing = (p, s, w) => { const soft = s === 'snow' || s === 'grass' || s === 'earth' || s === 'dirt'; this.play(soft ? 'brass_soft' : 'brass_hard', { at: p, ref: 2.4, rate: { sable: 1.25, volk: 1, shepherd: 0.86, longinus: 0.7 }[w], gain: 0.9 }); };
   }
   casing: (p: V3, s: Surface, w: WeaponId) => void = () => undefined;
+  drop: (p: V3, s: Surface, hard: number, what: 'rifle' | 'helmet') => void = () => undefined;
+
+  /** Ten times a second: how loud and how muffled each lasting sound is from here. */
+  private lasting(c: AudioContext, dt: number): void {
+    for (const s of this.sources) {
+      if ((s.t -= dt) > 0) continue; s.t = 0.1; const want = s.on();
+      if (!want) { if (s.node) { const n = s.node; s.node = undefined; n.g.gain.setTargetAtTime(0, c.currentTime, 0.7); n.src.stop(c.currentTime + 4); n.src.onended = () => n.g.disconnect(); } continue; }
+      const dx = s.at.x - this.ear.x, dy = s.at.y - this.ear.y, dz = s.at.z - this.ear.z, d = Math.hypot(dx, dy, dz), wall = d > 0.7 && !!this.statics?.cast(this.ear.x, this.ear.y, this.ear.z, dx / d, dy / d, dz / d, d - 0.5, this.hit), g = s.gain * (s.ref / (s.ref + d)) * (wall ? 0.55 : 1), tone = wall ? 900 : 19000 * Math.exp(-d / 170) + 500;
+      if (!s.node) {
+        const b = this.buffers.get(s.clip)?.[0]; if (!b || g < 0.004) continue;
+        const src = c.createBufferSource(), gain = c.createGain(), f = c.createBiquadFilter(), p = c.createPanner(); src.buffer = b; src.loop = true; gain.gain.value = 0; f.type = 'lowpass'; f.frequency.value = tone; p.panningModel = 'HRTF'; p.rolloffFactor = 0; p.positionX.value = s.at.x; p.positionY.value = s.at.y; p.positionZ.value = s.at.z;
+        src.connect(f); f.connect(gain); gain.connect(p); p.connect(this.world); if (s.ref > 10) { const e = c.createGain(); e.gain.value = 0.35; gain.connect(e); e.connect(this.send); } src.start(); s.node = { src, g: gain, f };
+      }
+      s.node.g.gain.setTargetAtTime(g, c.currentTime, 0.15); s.node.f.frequency.setTargetAtTime(tone, c.currentTime, 0.12);
+    }
+    const v = this.pull?.() ?? 0; if (v > 0.2 && (this.pullT -= dt) <= 0) { this.pullT = 0.55; this.play('drag', { bus: 'self', gain: Math.min(1, v) }); }
+  }
 
   /** A loud shot briefly dulls everything else. No ringing tone is added. */
   private deafen(k: number): void {
@@ -190,7 +223,7 @@ export class AudioEngine {
     if (place !== this.place) { this.place = place; for (const [k, g] of this.sends) g.gain.setTargetAtTime(k === place ? 1 : 0, c.currentTime, 0.12); }
     const inside = place === 'room', high = Math.min(1, Math.max(0, pos.y - 2) / 8);
     this.wind?.gain.setTargetAtTime(inside ? 0.07 : 0.2 + 0.16 * high, c.currentTime, 0.4); this.windLp?.frequency.setTargetAtTime(inside ? 260 : 1100 + 900 * high, c.currentTime, 0.4);
-    this.breathT -= dt;
+    this.lasting(c, dt); this.breathT -= dt;
     if (stamina < 0.55 && this.breathT <= 0) { this.breathT = 0.65 + stamina * 1.1; this.play(this.breathIn ? 'breath_in' : 'breath_out', { bus: 'self', gain: (sprinting ? 1 : 0.8) * (1 - stamina), rate: 1.25 }); this.breathIn = !this.breathIn; }
   }
   private breathIn = true;

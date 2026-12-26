@@ -1,12 +1,12 @@
 # Progress
 
-**Now:** Phase 1 is built and waiting at its gate. The owner plays before Phase 2 starts. What to judge: `docs/MANUAL_QA.md`.
+**Now:** Phase 2 is built and waiting at its gate. The owner plays the outpost and tries to beat the five guards. What to judge: `docs/MANUAL_QA.md`.
 
 ## Phases
 
 - [x] **0. Setup:** spec, CLAUDE.md, plan, shopping list
-- [ ] **1. Move and shoot.** Built, gate not passed yet. *Gate:* firing the rifle and working the sniper bolt feels good with no art. **Stop, owner plays.**
-- [ ] **2. One honest guard.** *Gate:* section 14 AI tests pass. **Stop, owner plays.**
+- [x] **1. Move and shoot.** Gate passed: the owner asked for Phase 2 on 2026-12-25
+- [ ] **2. One honest guard, then five.** Built, gate not passed yet. *Gate:* section 14 AI tests pass. **Stop, owner plays.**
 - [ ] **3. Grey-box COLD OPEN.** *Gate:* finishable by all four entries and tense without art. **Stop, owner plays.**
 - [ ] **4. Make it real.** *Gate:* ten store-page screenshots, stable budgets.
 - [ ] **5. Finish (release 0.1).** *Gate:* a newcomer can start, play and finish Mission 1 and say who Yusuf is and why he went.
@@ -16,31 +16,61 @@
 
 - `assets/audio/voice/kalimah.mp3`: real recording by someone who pronounces it correctly. Needed for release 0.1. Until then the death scene shows the text in silence.
 
-## Phase 1: what exists
+## What exists
+
+**Player and weapons (Phase 1)**
 
 - All five gaits, three stances, lean, mantle to 1.4 m, stairs, ladder, zipline, rappel, fall damage, stamina, breath, syringes
 - The Shepherd, Sable-9, Volk, Longinus: simulated bullets, drop, drag, wind, penetration, ricochet, bolt stages, honest reloads
-- Range to 400 m with paper, gongs, plates, dummies, helmets, moving target, bottles, cans and glass; eight floor surfaces; a room and a courtyard for echo
-- Synthetic sound for everything, replaceable by file name
+- The range: targets to 400 m, eight floor surfaces, a room and a courtyard for echo
 - Menu, settings, rebindable keys, pause, recovery from a lost graphics context, `?debug` tuning
+
+**The outpost (Phase 2)**
+
+- Five men with names, routes and habits: patrol, talk, warm hands, smoke, lean, repair, sleep, stand watch
+- Sight in three cones with light, stance, motion and alertness; hearing with walls and growing error; footprints in snow, bodies, dark lamps
+- `Routine → Curious → Investigating → Searching → Combat → Hunting → Uneasy`, never fully normal again after a scare
+- A radio net: reports take 2.5 s and die with the man, a roll call every 4 minutes, one alarm button that someone has to run to
+- Combat with cover, suppression, turns, fair first shots, at most four firing. Isolated men surrender; he can tie them up and take the radio
+- Bodies can be searched, dragged and hidden. A knife from behind. Harming a man who has given up ends the attempt
+- Subtitles with direction, suspicion arcs, hit direction, all optional. `F3` in development shows what every guard sees and thinks
+
+**The look (brought forward from Phase 4 at the owner's request)**
+
+- Scanned firs, rocks, snow, wood, concrete, metal and cloth; mountains; a photographed sky with a low sun
+- Guns, hands, Yusuf and the soldiers built in Blender. Shadows over the whole valley
 
 **Simplified for now**
 
-- One shadow map that follows the player, not the cascades in section 12
-- View models, targets and Yusuf are built from simple shapes. All sound is synthesised
-- Noise and visibility are calculated and shown under `?debug`. Nothing listens yet
-- Dying in the yard restarts it after 2 s. The Kalimah scene belongs to missions and is not in the game yet
-- Boot takes 7 to 11 s on the Intel test machine, of which 4 to 5 s is making the sounds. Recorded sounds or a worker will remove most of it
+- All sound is synthesised, and no person has listened to the guards' voices yet. They are wordless, with subtitles
+- Dying in the outpost or the yard starts the place again. The Kalimah scene belongs to missions and is not in the game yet
+
+## Measured (2026-12-26, this laptop, Full HD, `npm run perf`)
+
+| | Low, Intel UHD | Medium, GTX 1650 |
+|---|---|---|
+| Outpost, worst view | 27 ms (37 FPS) | 17 ms |
+| Five men firing | 24 ms | 12 ms |
+| Range, firing | not measured | 12 ms |
+| Start to menu | 11 to 26 s | 11 s |
+| Draw calls, triangles | 118, 651k | 153, 1,139k |
+| Five guards fighting, CPU per tick | 0.3 ms, 99% under 3 ms | 0.2 ms, 99% not reliable: the laptop was busy |
+
+- Memory is flat over 8.5 simulated minutes. No frame over 34 ms in 1,800 frames of fighting on Medium.
+- Low draws more triangles than its budget (400k) in the bunkhouse, and still holds its frame rate.
+- **Open question:** on the Intel chip the start hung or crashed four times while another project's browser used the same chip and memory was nearly full. It never happened alone. Check on a free machine: `docs/MANUAL_QA.md`.
 
 ## Deferred, and not in the UI
 
 | What | When |
 |---|---|
-| Binoculars, body dragging, searching, wire, locks, panels, knife, vest | Phase 2 or 3, when there are guards |
+| Binoculars, wire cutters, locks, panels, vest | Phase 3 |
+| Guards: grenades, roles by weapon, medics, dogs, cameras, searchlights, shift changes, cutting the alarm's power | Phase 3 onwards |
+| Evidence: blood, open gates, cut wire | Phase 3, with the things that cause it |
+| Guard voices in an invented language | Phase 4 |
 | Brandt .45, Kestrel K5, Halberd C4, Mora 12, Tur-7, grenades, mines, charges | Phase 3 onwards |
 | Map computer, night vision, saves, briefing and debrief | Phase 3 |
-| Choosing between missions, and the mission part of the README | Phase 3 |
-| Shadow cascades, automatic quality, view distance per quality level | Phase 4 |
+| Several shadow cascades, automatic quality | Phase 4 |
 | Gamepad, rebinding the zoom wheel, 45-minute memory run | Phase 5 |
 
 ## Decisions log
@@ -59,3 +89,14 @@
 | 2026-12-25 | A syringe restores 50 health | The brief gives three syringes and 3 s, but no amount |
 | 2026-12-25 | A small prompt appears near things that can be used | Otherwise ladders and ziplines are guesswork |
 | 2026-12-25 | The map edge is a snow bank too steep to climb | No invisible walls |
+| 2026-12-25 | The game stays in the browser. Blender makes the models, Unreal is not used | Unreal cannot export to a web page. Chosen by the owner |
+| 2026-12-25 | Realistic art before Phase 2 instead of in Phase 4 | Asked for by the owner |
+| 2026-12-25 | One near shadow map, plus one drawn once for the whole valley | Cheaper than cascades, and nothing far away moves enough to need them |
+| 2026-12-25 | Sky light is filtered by a tool (`tools/bake-env.mjs`) and loaded ready-made | Filtering at the start froze some graphics drivers for many seconds |
+| 2026-12-25 | Walkable ground is baked by `npm run nav` and stamped with a fingerprint | Faster start. A stale file is noticed at once in development |
+| 2026-12-25 | Guards look through firs with a table of how dense each tree is by height | Leaves are pictures, so rays alone would see through them or never |
+| 2026-12-25 | The physics step is skipped while nothing loose moves | It cost over 1 ms in the forest |
+| 2026-12-25 | Pages do not reload on save (`hmr: false`) | Each reload loads the valley again. Use `F5` |
+| 2026-12-26 | Places come from the folders in `missions/`, sorted by `order` | A new one needs no code |
+| 2026-12-26 | A guard who sees Yusuf within 10 m shoots first and radios after | Talking into a radio at that distance looked absurd |
+| 2026-12-26 | Browser tests and pictures run on the separate graphics card when there is one | Four times faster, and closer to what players use |

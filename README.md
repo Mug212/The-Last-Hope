@@ -2,7 +2,7 @@
 
 A first-person stealth shooter for desktop browsers. Working title.
 
-**State:** Phase 1 of 6. There is a grey-box practice yard with full movement and four weapons. There are no guards and no missions yet. See [docs/PROGRESS.md](docs/PROGRESS.md).
+**State:** Phase 2 of 6. An outpost in a snowy valley with five guards, and a practice range with four weapons. There are no missions with a goal yet. See [docs/PROGRESS.md](docs/PROGRESS.md).
 
 ## Run
 
@@ -28,7 +28,7 @@ Open the address it prints. Add `?debug` to change any gameplay number while you
 | Fire, aim | left mouse, right mouse |
 | Scope zoom | mouse wheel |
 | Reload, fire mode | `R`, `B` |
-| Use | `F` |
+| Use, tie up, take. Tap to drag a body, hold to search it | `F` |
 | Med-syringe | `H` |
 | Shepherd, Sable-9, Volk, Longinus | `1` `2` `3` `4` |
 
@@ -54,19 +54,41 @@ npm run preview
 
 `dist/` is a plain static site. Every path is relative and nothing is fetched from another server, so it works on any static host and in a sub-folder. It must be served over HTTP: opening `index.html` straight from disk will not work.
 
-## Levels and missions
+## Places
 
-A level is one data file: [missions/yard/level.json](missions/yard/level.json). Its shape is defined in [src/world/schema.ts](src/world/schema.ts), which reports every mistake at once.
+Every folder in `missions/` with a `level.json` appears in the menu, sorted by its `order`. The shape of the file is defined in [src/world/schema.ts](src/world/schema.ts), which reports every mistake at once. Lengths are metres, angles are degrees, and `p` is the centre of an object's base.
 
-Edit the yard, then run `npm test` to validate it. Lengths are metres, angles are degrees, and `p` is the centre of an object's base.
+- The yard is edited by hand: [missions/yard/level.json](missions/yard/level.json).
+- The outpost is written by a script: change [tools/levels/outpost.py](tools/levels/outpost.py), then run `python tools/levels/outpost.py missions/outpost/level.json`.
 
-**Adding a separate mission is not possible yet.** The game loads the yard directly. Mission files (guards, objectives, choosing one from the menu) arrive in Phase 3, and this section will then explain how to add one.
+A place with guards also needs `npm run nav`, which works out where they can walk. Run it again after moving anything solid, then `npm test`. Objectives, briefings and saves arrive in Phase 3.
+
+## Art
+
+The finished files in `assets/` are all the game needs. To change them you need [Blender](https://www.blender.org) 5.3 and Python 3 with `numpy`, `scipy` and `pillow`. Run everything from the project folder.
+
+```
+npm run assets:fetch                                                      CC0 scans into assets/source/ (about 1 GB, not committed)
+python tools/pack_materials.py                                            surfaces, sky, ambient light
+python tools/mountains.py                                                 the mountains
+blender -b --factory-startup --python tools/blender/trees.py              trees, then: python tools/pack_trees.py
+blender -b --factory-startup --python tools/blender/props.py              rocks, stumps, grass, targets
+blender -b --factory-startup --python tools/blender/hands.py              Yusuf's hands and sleeves
+blender -b --factory-startup --python tools/blender/guns.py -- volk       one weapon (4 to 6 minutes; add `draft` for a quick look)
+blender -b --factory-startup --python tools/blender/people.py -- soldier   soldier (1 to 2 minutes) or yusuf (about 20)
+blender -b --factory-startup --python tools/blender/far_guns.py            simple guns for the soldiers' hands
+node tools/bake-env.mjs                                                   sky light, after changing the sky
+python tools/slim_glb.py                                                  last: shrinks the pictures inside the models
+```
+
+The sun's direction is fixed in three places that must agree: `SUN` in [src/render/shading.ts](src/render/shading.ts), `tools/mountains.py` (baked mountain shadows) and `tools/pack_materials.py` (the photographed sky).
 
 ## Layout
 
 | | |
 |---|---|
 | `src/sim/` | The game itself: player, weapons, bullets, targets. No graphics, no browser |
+| `src/ai/` | The guards: senses, routines, radio, combat. The same rule |
 | `src/render/` `src/audio/` `src/ui/` | Listen to the simulation and show it |
 | `src/world/` | Turns level data into geometry and collision |
 | `src/config/tuning.ts` | Gameplay numbers |

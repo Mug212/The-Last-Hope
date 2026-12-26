@@ -2,6 +2,7 @@ import yard from '../missions/yard/level.json';
 import { initPhysics } from '../src/sim/physics';
 import { clearEdges, newCommand, type Command, type SimEvents } from '../src/sim/world';
 import { buildLevel, type BuiltLevel } from '../src/world/level';
+import { bakeNav, initNav } from '../src/world/nav';
 import type { LevelFile, SolidSpec } from '../src/world/schema';
 import type { TargetSpec } from '../src/sim/targets';
 
@@ -15,7 +16,7 @@ export class Rig {
   readonly cmd: Command = newCommand();
   readonly log: { type: string; tick: number; p: Record<string, unknown> }[] = [];
   constructor(readonly level: BuiltLevel) {
-    const types: (keyof SimEvents)[] = ['shot', 'dry', 'bolt', 'reload', 'casing', 'impact', 'ricochet', 'hit', 'break', 'step', 'land', 'traverse', 'hurt', 'died', 'heal', 'breath', 'use', 'noise', 'mode'];
+    const types: (keyof SimEvents)[] = ['shot', 'dry', 'bolt', 'reload', 'casing', 'impact', 'ricochet', 'hit', 'break', 'step', 'land', 'traverse', 'hurt', 'died', 'heal', 'breath', 'use', 'noise', 'mode', 'guard', 'say', 'radio', 'guardShot', 'guardDown', 'alarm', 'helmet', 'lamp', 'shame', 'whizz', 'drag', 'take'];
     for (const t of types) level.sim.bus.on(t, (p) => this.log.push({ type: t, tick: level.sim.tick, p: p as unknown as Record<string, unknown> }));
     this.run(5);
   }
@@ -35,5 +36,5 @@ export class Rig {
     return this.run(1, off);
   }
 }
-export async function rig(file: unknown = yard, seed = 1): Promise<Rig> { await initPhysics(); return new Rig(buildLevel(file, seed)); }
+export async function rig(file: unknown = yard, seed = 1): Promise<Rig> { await Promise.all([initPhysics(), initNav()]); return new Rig(buildLevel(file, seed, (g, f) => (f.nav ? bakeNav(g, f) : null))); }
 export { yard };

@@ -11,6 +11,8 @@ export const tuning = {
     gravity: 15, hopSpeed: 3.2,
     stamina: 8, staminaRecover: 0.7, staminaMin: 2, hopStamina: 0.7,
     crouchTime: 0.24, proneTime: 0.6,
+    /** Holding still, and the shawl pulled over him when prone. */
+    stillVis: 0.8, shawlVis: 0.6, shawlTime: 2, dragSpeed: 1.1,
     leanOffset: 0.44, leanAngle: 13, leanRate: 6.5,
   },
   body: {
@@ -35,6 +37,26 @@ export const tuning = {
   },
   ballistics: { gravity: 9.81, fullDamageEnergy: 0.72, ricochetDeg: 13, ricochetKeep: 0.32, penLoss: 0.8 },
   damage: { head: 4, torso: 1, limb: 0.6, guardHealth: 90 },
+  guard: {
+    /** Sight: full cone angles in degrees and reach in metres. */
+    cone: 50, far: 80, side: 130, sideFar: 25, close: 2.5,
+    /** Certainty gained per second by a standing man in full light close by. */
+    rate: 3.9, sideRate: 0.4, darkest: 0.05, fall: 1.5, forget: 0.16, forgetAfter: 0.7,
+    /** Certainty that makes him look up, and walk over. 1 is a sighting. */
+    curious: 0.28, investigate: 0.62,
+    alert: { Routine: 1, Curious: 1.15, Investigating: 1.3, Searching: 1.5, Combat: 2, Hunting: 1.6, Uneasy: 1.35 },
+    /** Hearing: what walls and wind leave of a sound, and how wrong his guess is per metre. */
+    wall: 0.45, wallShot: 0.8, windMask: 0.035, guess: 0.16,
+    walk: 1.35, brisk: 2.1, jog: 3.3, sprint: 4.6, turn: 3.4, turnFast: 7.5,
+    bodySight: 35, lampSight: 24, trackSight: 5, trackAge: 180,
+    radioTime: 2.5, tooClose: 10, repeatAfter: 4, giveUpAfter: 10, rollCall: 240, shout: 32,
+    searchTime: 50, huntAfter: 4,
+    /** Fair shooting: seconds to steady his aim, spread in radians when steady and extra when not. */
+    aimTime: 1.2, spread: 0.0075, spreadWild: 0.045, firstMiss: 0.95, shooters: 4, headDamage: 1.6,
+    coverReach: 15, dress: 9,
+    /** Close work: reach in metres, angle from his front in radians, seconds held. */
+    knifeReach: 1.5, knifeBehind: 1.9, tieTime: 2, searchBody: 2,
+  },
   camera: { landDip: 0.045, landMax: 0.32, bob: 1, thirdRate: 4.5, thirdBack: 3.4, thirdUp: 0.9 },
 };
 export type Tuning = typeof tuning;

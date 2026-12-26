@@ -1,11 +1,11 @@
-import { AdditiveBlending, CylinderGeometry, DirectionalLight, Group, HemisphereLight, Mesh, MeshBasicMaterial, MeshStandardMaterial, PerspectiveCamera, PlaneGeometry, PointLight, Quaternion, Scene, Vector3, type BufferGeometry } from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { AdditiveBlending, DirectionalLight, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, PerspectiveCamera, PlaneGeometry, PointLight, Quaternion, Scene, Vector3, type Texture } from 'three';
 import type { Sim } from '../sim/sim';
 import type { GunView } from '../sim/arms';
 import { clamp, damp, lerp, smooth } from '../sim/math';
 import type { SimEvents, WeaponId } from '../sim/world';
-import { buildGuns, gunMaterial, type GunModel } from './guns';
-import { box, rod } from './targetsView';
+import type { Assets } from './assets';
+import { buildGuns, type GunModel, type HandPose } from './guns';
+import { lay, SUN, SUN_COLOR, SUN_POWER } from './shading';
 import { flashTexture } from './textures';
 
 /** Piecewise curve through [time, value] pairs, eased between them. */
@@ -17,75 +17,75 @@ const seq = (t: number, keys: readonly (readonly [number, number])[]): number =>
   }
   return keys[keys.length - 1]![1];
 };
-const UP = new Vector3(0, 1, 0);
 
-/** Wool sleeve and wrapped hand. The hand goes where it is told; the forearm follows from a fixed elbow. */
+/** Fingerless wool glove and sleeve. The hand goes where it is told; the forearm follows from a fixed elbow. */
 class Arm {
   readonly root = new Group();
-  private hand = new Group();
+  readonly hand = new Group();
+  private parts: Mesh[];
   private sleeve: Mesh;
-  readonly at = new Vector3();
-  private d = new Vector3();
-  constructor(side: 1 | -1, private elbow: Vector3) {
-    const skin = 0xa9785a, wrap = 0x8b7f66, wrapDark = 0x6f6550, wool = 0x5d4a38;
-    const g: BufferGeometry[] = [
-      box(0.052, 0.034, 0.074, wrap, 0, 0, 0.018), box(0.054, 0.036, 0.012, wrapDark, 0, 0, 0.0), box(0.054, 0.036, 0.012, wrapDark, 0, 0, 0.03), box(0.05, 0.03, 0.02, wrap, 0, 0, 0.06),
-    ];
-    for (let i = 0; i < 4; i++) { const x = -0.0185 + i * 0.0125; g.push(box(0.0112, 0.0125, 0.03, wrap, x, 0.008, -0.03), box(0.0105, 0.026, 0.0115, skin, x, 0.0, -0.05 + Math.abs(i - 1.4) * 0.003)); }
-    g.push(box(0.012, 0.013, 0.045, skin, -0.031 * side, 0.012, -0.014));
-    const m = new Mesh(mergeGeometries(g), gunMaterial); m.frustumCulled = false; this.hand.add(m);
-    // Sleeve: unit length along +Y from wrist to elbow, with a frayed cuff
-    const s = mergeGeometries([rod(0.036, 0.055, 1, wool, 0, 0, 0, 10).rotateX(Math.PI / 2).translate(0, 0.5, 0), rod(0.041, 0.041, 0.06, 0x4c3c2d, 0, 0, 0, 10).rotateX(Math.PI / 2).translate(0, 0.07, 0), rod(0.0425, 0.0425, 0.014, 0x8a6a45, 0, 0, 0, 10).rotateX(Math.PI / 2).translate(0, 0.045, 0)]);
-    this.sleeve = new Mesh(s, new MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 })); this.sleeve.frustumCulled = false;
-    this.root.add(this.hand, this.sleeve);
+  private d = new Vector3(); private q = new Quaternion();
+  constructor(side: 1 | -1, readonly elbow: Vector3, a: Assets) {
+    const W = a.scans.wool, L = a.scans.leather, knit = (metres: number, color: number, bump: number): MeshStandardMaterial => { const m = new MeshStandardMaterial({ map: lay(W.c, metres), normalMap: lay(W.n, metres), roughness: 1, vertexColors: true, color }); m.normalScale.setScalar(bump); return m; };
+    const skin = new MeshStandardMaterial({ normalMap: L.n, roughness: 0.62, vertexColors: true, color: 0xb98262 }); skin.normalScale.setScalar(0.35);
+    const glove = knit(0.55, 0xa79c8a, 1.6), wool = knit(0.42, 0xc9ad8c, 1);
+    this.parts = a.hand.map((m) => { const o = new Mesh(m.geometry, (m.material as MeshStandardMaterial).name.startsWith('skin') ? skin : glove); o.morphTargetInfluences = [0, 0, 0]; this.hand.add(o); return o; });
+    this.hand.scale.x = side; this.sleeve = new Mesh(a.sleeve.geometry, wool); this.root.add(this.hand, this.sleeve);
+    for (const m of [...this.parts, this.sleeve]) { m.frustumCulled = false; m.castShadow = m.receiveShadow = true; }
   }
-  place(p: Vector3, q: Quaternion, curl: number, roll: number): void {
-    this.at.copy(p);
-    this.hand.position.copy(p); this.hand.quaternion.copy(q); this.hand.rotateZ(roll); this.hand.rotateX(curl);
-    this.d.set(0, 0, 0.055).applyQuaternion(this.hand.quaternion).add(p);
-    this.sleeve.position.copy(this.d);
-    this.d.subVectors(this.elbow, this.d); const l = this.d.length();
-    this.sleeve.quaternion.setFromUnitVectors(UP, this.d.divideScalar(l)); this.sleeve.scale.set(1, l, 1);
+  place(p: Vector3, q: Quaternion, grip: number, hold: number, pinch: number): void {
+    for (const m of this.parts) { const f = m.morphTargetInfluences!; f[0] = grip; f[1] = hold; f[2] = pinch; }
+    this.hand.position.copy(p); this.hand.quaternion.copy(q);
+    this.sleeve.position.set(0, 0, 0.066).applyQuaternion(q).add(p);
+    this.d.subVectors(this.elbow, this.sleeve.position); const l = this.d.length();
+    this.sleeve.quaternion.copy(q); this.d.divideScalar(l); // the shortest turn from the hand's own direction keeps the wrist from twisting
+    this.sleeve.quaternion.premultiply(this.q.setFromUnitVectors(new0.set(0, 1, 0).applyQuaternion(q), this.d)); this.sleeve.scale.set(1, l, 1);
   }
 }
+const new0 = new Vector3();
 
 /** First-person weapon, drawn in its own pass so it never clips into walls. */
 export class ViewModel {
   readonly scene = new Scene();
   readonly camera = new PerspectiveCamera(52, 1, 0.01, 6);
-  private guns = buildGuns();
+  private guns: Record<WeaponId, GunModel>;
   private pivot = new Group();
-  private right = new Arm(1, new Vector3(0.36, -0.42, 0.3));
-  private left = new Arm(-1, new Vector3(-0.3, -0.44, 0.12));
+  private right: Arm;
+  private left: Arm;
   private flash = new Group();
   private flashLight = new PointLight(0xffb060, 0, 3, 1.5);
-  private key = new DirectionalLight(0xdfe8f5, 2.2);
-  private hemi = new HemisphereLight(0xb8c8dc, 0x6b6660, 1.5);
+  private key = new DirectionalLight(SUN_COLOR, SUN_POWER);
   private flashT = 0;
   private slideT = 9;
   private bobT = 0;
   private bobAmp = 0;
   private dryT = 9;
   private shown: WeaponId | null = null;
-  private p = new Vector3(); private q = new Quaternion(); private a = new Vector3(); private b = new Vector3(); private qRight = new Quaternion(); private qLeft = new Quaternion();
+  private p = new Vector3(); private q = new Quaternion(); private a = new Vector3(); private b = new Vector3(); private qh = new Quaternion(); private fingers = [0, 0, 0];
   hidden = false;
   bobScale = 1;
 
-  constructor(private sim: Sim) {
-    for (const g of Object.values(this.guns)) { g.root.visible = false; this.pivot.add(g.root); }
+  constructor(private sim: Sim, a: Assets) {
+    this.guns = buildGuns(a); this.right = new Arm(1, new Vector3(0.34, -0.42, 0.3), a); this.left = new Arm(-1, new Vector3(-0.3, -0.42, 0.1), a);
+    for (const g of Object.values(this.guns)) { g.root.visible = false; g.root.traverse((o) => { o.castShadow = o.receiveShadow = true; }); this.pivot.add(g.root); }
     const fm = new MeshBasicMaterial({ map: flashTexture(), transparent: true, blending: AdditiveBlending, depthWrite: false });
     const f1 = new Mesh(new PlaneGeometry(0.34, 0.34), fm), f2 = new Mesh(new PlaneGeometry(0.5, 0.2).rotateY(Math.PI / 2), fm);
     f2.position.z = -0.12; this.flash.add(f1, f2); this.flash.visible = false;
-    this.key.position.set(-0.5, 1, 0.45);
-    this.scene.add(this.pivot, this.right.root, this.left.root, this.flash, this.flashLight, this.key, this.hemi);
+    const c = this.key.shadow.camera; c.left = c.bottom = -0.75; c.right = c.top = 0.75; c.near = 0.1; c.far = 4; this.key.shadow.mapSize.set(1024, 1024); this.key.shadow.bias = -0.0006; this.key.shadow.normalBias = 0.002;
+    this.scene.add(this.pivot, this.right.root, this.left.root, this.flash, this.flashLight, this.key, this.key.target);
     sim.bus.on('shot', (e) => this.onShot(e));
     sim.bus.on('dry', () => { this.dryT = 0; });
   }
 
   private onShot(e: SimEvents['shot']): void { this.flashT = e.suppressed ? 0.012 : 0.042; this.slideT = 0; this.flash.rotation.z = Math.random() * 6.28; this.flash.scale.setScalar(e.suppressed ? 0.25 : e.weapon === 'volk' ? 0.8 : 1.15); }
 
-  /** Room light dims the gun so it sits in the same world. */
-  setLight(key: number, sky: number): void { this.key.intensity = 2.2 * key; this.hemi.intensity = 1.5 * sky; }
+  /** The gun stands in the same light as the player: the sun's direction seen from the camera, and as much of the sky as the roof leaves. */
+  setLight(view: Quaternion, sun: number, sky: number, env: Texture | null, shadows: boolean): void {
+    this.lightQ.copy(view).invert(); this.scene.environment = env; this.scene.environmentRotation.setFromQuaternion(this.lightQ); this.scene.environmentIntensity = sky;
+    this.key.target.position.set(0, -0.08, -0.4); this.key.position.copy(SUN).applyQuaternion(this.lightQ).multiplyScalar(2).add(this.key.target.position);
+    this.key.intensity = SUN_POWER * sun; this.key.castShadow = shadows;
+  }
+  private lightQ = new Quaternion();
 
   update(alpha: number, dt: number, worldFov: number, aspect: number): void {
     const sim = this.sim, arms = sim.arms, p = sim.player, id = arms.current.def.id;
@@ -96,7 +96,7 @@ export class ViewModel {
     g.root.visible = true;
 
     const ads = smooth(I('ads')), hip = 1 - ads, lowered = smooth(I('lowered')), blocked = I('blocked');
-    this.camera.fov = lerp(52, 40, ads); this.camera.aspect = aspect; this.camera.updateProjectionMatrix();
+    this.camera.fov = lerp(52, g.adsFov, ads); this.camera.aspect = aspect; this.camera.updateProjectionMatrix();
     // An angle in the world covers a different share of this camera's screen. Correct it so the sights point where rounds go.
     const k = Math.tan((this.camera.fov * Math.PI) / 360) / Math.tan((worldFov * Math.PI) / 360);
     const yaw = I('yaw') * lerp(1, k, ads) + I('kickYaw') * (hip + 0.25 * ads), pitch = I('pitch') * lerp(1, k, ads) + I('kickPitch') * (hip * 0.9 + 0.34 * ads);
@@ -154,7 +154,7 @@ export class ViewModel {
       if (arms.phase === 'round') {
         const T = r.round;
         load = 1; loadY = seq(t, [[0, -0.16], [T * 0.45, 0.05], [T * 0.72, 0.006], [T, -0.16]]); loadZ = seq(t, [[0, 0.17], [T * 0.45, 0.012], [T, 0.17]]); loadX = seq(t, [[0, 0.13], [T * 0.45, 0.012], [T * 0.72, 0.004], [T, 0.13]]);
-        if (round && t < T * 0.74) { round.visible = true; round.position.set(loadX * 0.9, g.magHand.y + loadY - 0.012, g.magHand.z + loadZ - 0.03); round.rotation.x = seq(t, [[0, 0.7], [T * 0.5, 0.22], [T * 0.72, 0]]); }
+        if (round && t < T * 0.74) { round.visible = true; round.position.set(loadX * 0.95, 0.052 + loadY - 0.012, -0.08 + loadZ - 0.02); round.rotation.x = seq(t, [[0, 0.7], [T * 0.5, 0.22], [T * 0.72, 0]]); }
       } else if (arms.phase === 'open') { load = smooth((t - 0.38) / 0.08); loadX = 0.13; loadY = -0.16; loadZ = 0.17; }
     }
     // Self-loading action
@@ -178,33 +178,32 @@ export class ViewModel {
     }
     this.pivot.position.copy(this.p);
 
-    g.bolt.position.z = boltZ; g.bolt.rotation.z = boltR * 1.05;
+    g.bolt.position.z = boltZ; g.bolt.rotation.z = boltR * g.lift; if (g.striker) g.striker.position.z = boltZ; if (g.hammer) g.hammer.rotation.x = 0.7 * clamp(boltZ / g.boltTravel, 0, 1);
     g.mag.visible = magOn && (id !== 'shepherd');
     g.mag.position.y = this.magBase(g).y + magY; g.mag.position.z = this.magBase(g).z + magZ; g.mag.rotation.x = magRx;
     const pull = Math.max(this.fire ? 1 : 0, 1 - this.dryT / 0.08);
-    g.trigger.rotation.x = -0.35 * clamp(pull, 0, 1); g.trigger.position.z = this.trigBase(g) + 0.003 * clamp(pull, 0, 1);
+    g.trigger.rotation.x = -0.3 * clamp(pull, 0, 1);
 
-    // Hands
+    this.right.elbow.set(lerp(0.32, 0.16, ads), lerp(-0.46, -0.62, ads), lerp(0.24, 0.02, ads)); this.left.elbow.set(lerp(-0.26, -0.16, ads), lerp(-0.46, -0.52, ads), lerp(0.06, -0.06, ads));
+    // Hands: each blends between its place on the gun and the part it works
+    const set = (to: Vector3, tq: Quaternion, h: HandPose): void => { to.copy(h.p); tq.copy(h.q); this.fingers[0] = h.grip; this.fingers[1] = h.hold; this.fingers[2] = h.pinch; };
+    const mix = (h: HandPose, p2: Vector3, k: number): void => { this.a.lerp(p2, k); this.qh.slerp(h.q, k); const f = this.fingers; f[0] = lerp(f[0]!, h.grip, k); f[1] = lerp(f[1]!, h.hold, k); f[2] = lerp(f[2]!, h.pinch, k); };
+    const done = (arm: Arm): void => { this.a.applyQuaternion(this.q).add(this.p); this.qh.premultiply(this.q); arm.place(this.a, this.qh, this.fingers[0]!, this.fingers[1]!, this.fingers[2]!); };
+    set(this.a, this.qh, g.grip);
+    if (rightMode > 0) { const w = boltR * g.lift, c = Math.cos(w), s = Math.sin(w), h = g.boltHand.p, y0 = g.bolt.position.y, hy = h.y - y0; if (g.lift) this.b.set(h.x * c - hy * s, h.x * s + hy * c + y0, h.z + boltZ); else this.b.set(h.x, h.y, h.z + boltZ); mix(g.boltHand, this.b, rightMode); }
+    if (load > 0) { this.b.set(g.magHand.p.x + loadX, g.magHand.p.y + loadY, g.magHand.p.z + loadZ); mix(g.magHand, this.b, load); }
+    done(this.right);
+    set(this.a, this.qh, g.fore);
+    if (leftMode > 0) { this.b.set(g.magHand.p.x + leftX, g.magHand.p.y + leftY, g.magHand.p.z + leftZ); mix(g.magHand, this.b, leftMode); }
+    done(this.left);
+
     const world = (l: Vector3, out: Vector3): Vector3 => out.copy(l).applyQuaternion(this.q).add(this.p);
-    world(g.grip, this.a);
-    if (rightMode > 0) {
-      if (g.boltHand) { const c = Math.cos(boltR * 1.05), s = Math.sin(boltR * 1.05), hx = g.boltHand.x, hy = g.boltHand.y - g.bolt.position.y; this.b.set(hx * c - hy * s, hx * s + hy * c + g.bolt.position.y, g.boltHand.z + boltZ + 0.02); }
-      else this.b.set(0.05, 0.06, -0.02 + boltZ);
-      world(this.b, this.b); this.a.lerp(this.b, rightMode);
-    }
-    if (load > 0) { this.b.set(g.magHand.x + loadX + 0.012, g.magHand.y + loadY + 0.012, g.magHand.z + loadZ + 0.035); world(this.b, this.b); this.a.lerp(this.b, load); rightMode = Math.max(rightMode, load); }
-    this.qRight.copy(this.q); this.right.place(this.a, this.qRight, lerp(id === 'sable' ? 0.1 : 0.22, -0.1, rightMode), lerp(-1.25, -0.55, rightMode));
-    world(g.fore, this.a);
-    if (leftMode > 0) { this.b.set(g.magHand.x + leftX, g.magHand.y + leftY, g.magHand.z + leftZ); world(this.b, this.b); this.a.lerp(this.b, leftMode); }
-    this.qLeft.copy(this.q); this.left.place(this.a, this.qLeft, lerp(id === 'sable' ? 0.1 : 0.55, 0.75, leftMode), lerp(id === 'sable' ? 1.1 : 2.75, 2.2, leftMode));
-
     this.flash.visible = this.flashT > 0; this.flashLight.intensity = this.flashT > 0 && !def.suppressed ? 3.2 : 0;
     world(g.muzzle, this.flash.position); this.flash.quaternion.copy(this.q); this.flash.rotateZ(this.bobT * 7); this.flashLight.position.copy(this.flash.position);
   }
   fire = false;
-  private bases = new WeakMap<GunModel, { y: number; z: number; t: number }>();
-  private magBase(g: GunModel): { y: number; z: number; t: number } { let b = this.bases.get(g); if (!b) { b = { y: g.mag.position.y, z: g.mag.position.z, t: g.trigger.position.z }; this.bases.set(g, b); } return b; }
-  private trigBase(g: GunModel): number { return this.magBase(g).t; }
+  private bases = new WeakMap<GunModel, { y: number; z: number }>();
+  private magBase(g: GunModel): { y: number; z: number } { let b = this.bases.get(g); if (!b) { b = { y: g.mag.position.y, z: g.mag.position.z }; this.bases.set(g, b); } return b; }
 
   /** A point on the current gun in camera space, rescaled for the world camera's field of view. */
   pointInView(which: 'muzzle' | 'port', worldFov: number, out: Vector3): Vector3 {
@@ -216,5 +215,4 @@ export class ViewModel {
   }
   /** After warming up, only the gun in hand stays visible. */
   hideUnused(): void { for (const g of Object.values(this.guns)) { g.root.visible = false; if (g.round) g.round.visible = false; } this.flash.visible = false; this.shown = null; }
-  dispose(): void { this.scene.traverse((o) => { if (o instanceof Mesh) (o.geometry as CylinderGeometry).dispose(); }); }
 }

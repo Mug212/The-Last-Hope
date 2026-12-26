@@ -161,17 +161,35 @@ export const recipes: Record<string, (sr: number, seed: number) => Clip> = {
   breath_out: (s, n) => norm(hiss(s, n, 0.75, (t) => 1100 - 500 * t, 0.7, (t) => Math.min(1, t * 14) * Math.exp(-t / 0.24)), 0.26),
   gasp: (s, n) => layer(1.5, s, 0.36, [hiss(s, n, 0.4, () => 1900, 0.8, (t) => Math.sin(Math.min(1, t / 0.4) * Math.PI)), 1], [hiss(s, n, 0.7, () => 900, 0.7, (t) => Math.min(1, t * 14) * Math.exp(-t / 0.2)), 1, 0.45], [hiss(s, n, 0.35, () => 1700, 0.8, (t) => Math.sin(Math.min(1, t / 0.35) * Math.PI)), 0.7, 1.05]),
   hurt: (s, n) => layer(0.5, s, 0.5, [thump(s, 140, 70, 0.06, 0.25), 1], [hiss(s, n, 0.35, (t) => 700 - 500 * t, 3, (t) => Math.min(1, t * 30) * Math.exp(-t / 0.1)), 0.7]),
+  // A round passing faster than sound: one hard snap, then torn air
+  crack: (s, n) => layer(0.36, s, 0.95, [hiss(s, n, 0.008, () => 6800, 0.7, (t) => Math.exp(-t / 0.0013)), 3], [thump(s, 950, 280, 0.004, 0.02), 1.3], [hiss(s, n + 1, 0.32, (t) => 500 + 3600 * Math.exp(-t * 9), 1.2, (t) => Math.exp(-t / 0.05)), 0.4, 0.003]),
+  // The handset: a channel opens, closes, or dies halfway
+  squelch: (s, n) => layer(0.2, s, 0.3, [metal(s, n, [2100, 3300], 0.006, 0.8, 0.03, 1), 0.7], [hiss(s, n, 0.13, () => 1900, 1.4, (t) => Math.min(1, t * 90) * Math.exp(-t / 0.05)), 1, 0.02]),
+  squelch_end: (s, n) => layer(0.26, s, 0.3, [hiss(s, n, 0.18, () => 1700, 1.2, (t) => Math.exp(-t / 0.07)), 1], [metal(s, n, [1800, 2900], 0.006, 0.8, 0.03, 1), 0.7, 0.17]),
+  static: (s, n) => { const r = new Rng(n + 3); let k = 1; return norm(hiss(s, n, 0.85, () => 2000, 0.9, (t) => { if (r.next() > 0.9992) k = r.range(0.05, 1); return k * Math.min(1, t * 60) * (t > 0.7 ? Math.max(0, (0.85 - t) / 0.15) : 1); }), 0.34); },
+  // A man in heavy kit going down: knees, then all of him, then his gear
+  fall: (s, n) => layer(0.95, s, 0.8, [thump(s, 130, 58, 0.05, 0.2), 0.7], [thump(s, 98, 38, 0.1, 0.4), 1.4, 0.3], [hiss(s, n, 0.5, (t) => 600 + 500 * Math.sin(t * 11), 0.6, (t) => Math.sin(Math.min(1, t / 0.5) * Math.PI)), 0.7, 0.05], [grains(s, n, 0.34, 16, [1500, 4200], 5, [0.006, 0.02], (t) => (1 - t) ** 1.5), 0.45, 0.32]),
+  clatter: (s, n) => layer(0.5, s, 0.6, [metal(s, n, [760, 1340, 2280, 3900], 0.03, 1, 0.2, 1), 1], [thump(s, 210, 110, 0.03, 0.1), 0.9], [metal(s, n + 2, [980, 1750, 3100], 0.02, 0.8, 0.12, 1), 0.55, 0.13], [metal(s, n + 4, [1200, 2300], 0.014, 0.8, 0.08, 1), 0.3, 0.24]),
+  drag: (s, n) => norm(hiss(s, n, 0.62, (t) => 520 + 420 * Math.sin(t * 6), 0.7, (t) => Math.sin(Math.min(1, t / 0.62) * Math.PI) ** 1.3 * (0.8 + 0.2 * Math.sin(t * 90))), 0.34),
+  // Close and quiet: cloth, weight, a breath let go
+  knife: (s, n) => layer(0.7, s, 0.42, [hiss(s, n, 0.22, (t) => 900 + 700 * Math.sin(t * 14), 0.6, (t) => Math.sin(Math.min(1, t / 0.22) * Math.PI)), 1], [thump(s, 170, 80, 0.03, 0.12), 1, 0.09], [hiss(s, n + 1, 0.4, (t) => 900 - 500 * t, 0.8, (t) => Math.min(1, t * 12) * Math.exp(-t / 0.13)), 0.6, 0.2]),
   syringe: (s, n) => layer(0.7, s, 0.32, [metal(s, n, [2600, 4100], 0.01, 1, 0.06, 1), 0.7], [hiss(s, n, 0.45, () => 5200, 1.4, (t) => Math.sin(Math.min(1, t / 0.45) * Math.PI)), 0.6, 0.12]),
 };
 
 /** Seamless loops: crossfade the end into the start. */
-export function loop(sr: number, kind: 'wind' | 'zip', len = 7): Clip {
+export function loop(sr: number, kind: 'wind' | 'zip' | 'fire' | 'siren', len = 7): Clip {
+  let phase = 0, pop = 0, popF = 2000; const spit = new Bp(sr);
   const fade = 1, r = new Rng(kind === 'wind' ? 5 : 8), n = Math.floor((len + fade) * sr), raw = new Float32Array(n), a = new Bp(sr), b = new Bp(sr), c = new Lp(sr);
+  // Flames breathe slowly and spit at random
+  const fire = (x: number, t: number): number => { if (r.next() < 9 / sr) { pop = r.range(0.4, 1.6); popF = r.range(1300, 4600); } pop *= 1 - 260 / sr; return c.run(x, 240) * (1.5 + 0.5 * Math.sin(t * 2.1) * Math.sin(t * 5.3)) + a.run(x, 620, 0.8) * 0.1 + spit.run(x, popF, 5) * pop; };
+  // A motor winding up and down. Six seconds hold a whole number of waves, so the loop joins
+  const siren = (x: number, t: number): number => { phase += (TAU * (465 - 165 * Math.cos((TAU * t) / 6))) / sr; let v = 0; for (let h = 1; h < 7; h++) v += Math.sin(phase * h) / (h + 0.4); return Math.tanh(v * 1.4) * (0.86 + 0.14 * Math.sin(t * 57)) + c.run(x, 900) * 0.12; };
   for (let i = 0; i < n; i++) {
     const t = i / sr, x = r.range(-1, 1);
     raw[i] = kind === 'wind'
       ? c.run(x, 260) * 1.6 + a.run(x, 430 + 170 * Math.sin(t * 0.9) + 60 * Math.sin(t * 2.3), 5) * 0.16 * (1 + Math.sin(t * 0.9)) + b.run(x, 1250 + 240 * Math.sin(t * 1.4), 9) * 0.03 * (1 + Math.sin(t * 1.4 + 1))
-      : a.run(x, 1750, 7) * 0.7 + b.run(x, 3300, 10) * 0.35 + c.run(x, 200) * 0.6;
+      : kind === 'zip' ? a.run(x, 1750, 7) * 0.7 + b.run(x, 3300, 10) * 0.35 + c.run(x, 200) * 0.6
+      : kind === 'fire' ? fire(x, t) : siren(x, t);
   }
   const o = new Float32Array(Math.floor(len * sr)), f = Math.floor(fade * sr);
   for (let i = 0; i < o.length; i++) o[i] = i < f ? raw[i]! * Math.sqrt(i / f) + raw[o.length + i]! * Math.sqrt(1 - i / f) : raw[i]!;

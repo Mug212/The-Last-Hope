@@ -13,9 +13,12 @@ export function expose(g: Game): void {
     look: (yaw: number, pitch: number) => { g.level.sim.player.yaw = yaw; g.level.sim.player.pitch = pitch; },
     teleport: (x: number, y: number, z: number, yaw = 0, pitch = 0) => { const p = g.level.sim.player; p.spawn({ x, y, z }, yaw); p.pitch = pitch; },
     /** Run n ticks by hand, drawing the last. */
-    step(n: number) { g.manual = true; for (let i = 0; i < n; i++) g.advance(TICK); },
+    step(n: number) { g.manual = true; for (let i = 0; i < n; i++) g.advance(TICK, i === n - 1); },
     free() { g.manual = false; },
-    read() { const s = g.level.sim, p = s.player; return { state: g.state.current, tick: s.tick, pos: { ...p.pos }, yaw: p.yaw, pitch: p.pitch, stance: p.stance, gait: p.gait, health: p.health, traversal: p.traversal, weapon: s.arms.current.def.id, phase: s.arms.phase, loaded: s.arms.loaded(), shots: s.arms.shots, ads: s.arms.view.ads, focus: s.focus?.id ?? null, calls: g.view.renderer.info.render.calls, triangles: g.view.renderer.info.render.triangles, geometries: g.view.renderer.info.memory.geometries, textures: g.view.renderer.info.memory.textures }; },
+    /** Hold the camera somewhere, or let it go. */
+    film(p?: number[], look?: number[], fov = 45) { g.view.film = p && look ? { p, look, fov } : null; },
+    guard: (n: number) => g.level.sim.guards.list[n],
+    read() { const s = g.level.sim, p = s.player; return { state: g.state.current, tick: s.tick, pos: { ...p.pos }, yaw: p.yaw, pitch: p.pitch, stance: p.stance, gait: p.gait, health: p.health, traversal: p.traversal, place: g.place.id, guards: s.guards.list.map((x) => ({ name: x.spec.name, state: x.state, detect: x.detect, pos: { ...x.pos }, yaw: x.yaw, why: x.log.at(-1)?.why ?? '' })), weapon: s.arms.current.def.id, phase: s.arms.phase, loaded: s.arms.loaded(), shots: s.arms.shots, ads: s.arms.view.ads, focus: s.focus?.id ?? null, calls: g.view.renderer.info.render.calls, triangles: g.view.renderer.info.render.triangles, geometries: g.view.renderer.info.memory.geometries, textures: g.view.renderer.info.memory.textures }; },
   };
   (window as unknown as { __COLD__: typeof api }).__COLD__ = api;
 }

@@ -1,29 +1,42 @@
-// Boot time, frame cost and memory growth on this machine's GPU: npm run perf
+// Boot time, frame cost, guard cost and memory growth: npm run perf [-- low|medium|high [outpost|yard]].
+// Low is measured on the built-in graphics chip, the others on the separate card, when the machine has both. Full HD.
 import { chromium } from '@playwright/test';
 import { createServer } from 'vite';
-const server = await createServer({ server: { port: 5198 }, logLevel: 'error' }); await server.listen();
-const browser = await chromium.launch({ channel: 'chromium', args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--enable-precise-memory-info', '--js-flags=--expose-gc'] });
-const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
-await page.addInitScript(() => { window.__marks = []; const t = setInterval(() => { const s = document.querySelector('.foot div:last-child')?.textContent; const m = window.__marks; if (s && m.at(-1)?.[0] !== s) m.push([s, Math.round(performance.now())]); if (s?.startsWith('Ready')) clearInterval(t); }, 10); });
-await page.goto(server.resolvedUrls.local[0]); await page.waitForFunction(() => window.__COLD__?.state === 'MENU', null, { timeout: 60000 });
-console.log('boot', JSON.stringify(await page.evaluate(() => window.__marks)));
-await page.evaluate(() => window.__COLD__.play());
-for (const quality of ['low', 'medium']) {
-  const r = await page.evaluate((q) => {
-    const c = window.__COLD__, g = c.game, gl = document.querySelector('canvas').getContext('webgl2'), px = new Uint8Array(4);
-    g.settings.quality = q; g.view.applySettings(); c.step(1); g.input.release(); g.level.sim.respawn(); c.teleport(0.6, 0.08, -1.5); c.act('slot3', true); c.step(1); c.act('slot3', false); const t0 = performance.now(); c.step(1); const cut = +(performance.now() - t0).toFixed(1); c.step(100);
-    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); // drain the frames queued above, or the first sample pays for all of them
-    const run = (n, each) => { const a = [], b = []; for (let i = 0; i < n; i++) { each?.(i); const t = performance.now(); c.step(1); const m = performance.now(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); a.push(performance.now() - t); b.push(m - t); } const s = (x, p) => +x.slice().sort((u, v) => u - v)[Math.floor(x.length * p)].toFixed(1); return { frame50: s(a, 0.5), frame99: s(a, 0.99), cpu50: s(b, 0.5), cpu99: s(b, 0.99), first: a.slice(0, 3).map((v) => +v.toFixed(1)) }; };
-    const idle = run(120); c.act('fire', true); const firing = run(120); c.act('fire', false);
-    return { size: `${gl.drawingBufferWidth}x${gl.drawingBufferHeight}`, idle, firing, cut };
-  }, quality);
-  console.log(quality, r.size, `first frame after the switch ${r.cut} ms`, '\n  idle  ', JSON.stringify(r.idle), '\n  firing', JSON.stringify(r.firing));
+const server = await createServer({ server: { port: 5197, strictPort: false }, logLevel: 'error' }); await server.listen(); let browser;
+const end = async (code) => { await Promise.race([browser?.close(), new Promise((r) => setTimeout(r, 4000))]); process.exit(code); };
+setTimeout(() => { console.log('Out of time'); void end(1); }, 240000).unref(); for (const k of ['unhandledRejection', 'uncaughtException']) process.on(k, (e) => { console.log(String(e).slice(0, 600)); void end(1); });
+const views = { gate: [[1.5, 1.65, 34], [0, 1.3, 0], 60], yard: [[-12, 1.65, 9], [6, 1.1, 0], 65], bunkhouse: [[-11.3, 1.62, -12.4], [-13.4, 0.8, -15.6], 60], tower: [[23.0, 6.25, 6.6], [0, 1, 0], 70], range_room: [[55, 1.7, -5.5], [60, 1.4, -7.5], 60], range_courtyard: [[50, 1.7, 29], [50, 1.6, 40], 60] };
+/** Runs in the page: draws n frames one by one and waits for the graphics chip each time. */
+const tools = () => {
+  const c = window.__COLD__, gl = document.querySelector('canvas').getContext('webgl2'), px = new Uint8Array(4), drain = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  window.run_ = (n, each) => { drain(); const a = [], b = []; for (let i = 0; i < n; i++) { each?.(i); const t = performance.now(); c.step(1); b.push(performance.now() - t); drain(); a.push(performance.now() - t); } const s = (x, p) => +x.slice().sort((u, v) => u - v)[Math.floor(x.length * p)].toFixed(1), r = c.read(); return { frame50: s(a, 0.5), frame99: s(a, 0.99), cpu50: s(b, 0.5), cpu99: s(b, 0.99), calls: r.calls, kTris: Math.round(r.triangles / 1000) }; };
+  const e = gl.getExtension('WEBGL_debug_renderer_info'); return `${e ? gl.getParameter(e.UNMASKED_RENDERER_WEBGL) : 'unknown chip'} at ${gl.drawingBufferWidth}x${gl.drawingBufferHeight}`;
+};
+for (const quality of process.argv[2] ? [process.argv[2]] : ['low', 'medium']) {
+  browser = await chromium.launch({ channel: 'chromium', args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', ...(quality === 'low' ? [] : ['--force_high_performance_gpu']), '--enable-precise-memory-info', '--js-flags=--expose-gc'] });
+  let page;
+  for (const place of process.argv[3] ? [process.argv[3]] : ['outpost', 'yard']) {
+    await page?.close(); page = await browser.newPage({ viewport: { width: 1920, height: 1080 } }); // a fresh page, because Low also loads smaller pictures
+    await page.addInitScript((q) => { localStorage.setItem('cold-perimeter/settings', JSON.stringify({ v: 1, s: { quality: q } })); window.__marks = []; const t = setInterval(() => { const s = document.querySelector('.foot div:last-child')?.textContent; const m = window.__marks; if (s && m.at(-1)?.[0] !== s) m.push([s, Math.round(performance.now())]); if (s?.startsWith('Ready')) clearInterval(t); }, 10); }, quality);
+    await page.goto(`${server.resolvedUrls.local[0]}?seed=1&place=${place}`); await page.waitForFunction(() => window.__COLD__?.state === 'MENU', null, { timeout: 90000, polling: 250 });
+    console.log(`\n${quality}, ${place}: ${await page.evaluate(tools)}\n  boot`, JSON.stringify(await page.evaluate(() => window.__marks.filter((m, i, a) => i === 0 || m[0] !== a[i - 1][0]))));
+    await page.evaluate(() => window.__COLD__.play());
+    for (const [name, view] of Object.entries(views)) if (name.startsWith('range_') === (place === 'yard')) console.log(`  ${name.padEnd(16)}`, JSON.stringify(await page.evaluate((v) => { const c = window.__COLD__; c.film(...v); c.step(20); const r = window.run_(60); c.film(); return r; }, view)));
+    if (place === 'outpost') console.log('  five men firing ', JSON.stringify(await page.evaluate(() => {
+      const c = window.__COLD__, s = c.game.level.sim, G = s.guards, step = G.step.bind(G), cost = []; c.game.input.release(); s.respawn(); G.step = (dt) => { const t = performance.now(); step(dt); cost.push(performance.now() - t); };
+      const calm = window.run_(120), k = cost.splice(0); c.teleport(2, 0.02, 15); for (let i = 0; i < 900 && !G.list.some((g) => g.state === 'Combat'); i++) { c.step(1); s.player.health = 100; } cost.length = 0;
+      const fight = window.run_(240, () => { s.player.health = 100; }), at = (x, p) => +x.sort((a, b) => a - b)[Math.floor(x.length * p)].toFixed(2); return { ...fight, guardsCalm: [at(k, 0.5), at(k, 0.99)], guardsFighting: [at(cost, 0.5), at(cost, 0.99)], calm: calm.frame50 };
+    })));
+    else console.log('  volk            ', JSON.stringify(await page.evaluate(() => {
+      const c = window.__COLD__, g = c.game; g.input.release(); g.level.sim.respawn(); c.teleport(0.6, 0.08, -1.5); c.act('slot3', true); c.step(1); c.act('slot3', false); const t = performance.now(); c.step(1); const swap = +(performance.now() - t).toFixed(1); c.step(100);
+      const idle = window.run_(90); c.act('fire', true); const firing = window.run_(120); c.act('fire', false); return { swap, idle, firing };
+    })));
+  }
+  if (quality !== 'low' && process.argv[3] !== 'outpost') console.log('\nmemory', JSON.stringify(await page.evaluate(() => {
+    const c = window.__COLD__, out = [], heap = () => { window.gc?.(); return +(performance.memory.usedJSHeapSize / 1048576).toFixed(1); }; c.game.view.render = () => undefined; // simulation, effects and events only, so many minutes fit in seconds
+    for (let k = 0; k < 4; k++) { for (let i = 0; i < 30; i++) { const s = (i % 4) + 1; c.act(`slot${s}`, true); c.step(1); c.act(`slot${s}`, false); c.step(90); c.act('fire', true); c.step(40); c.act('fire', false); c.game.level.sim.arms.resupply(); c.act('reload', true); c.step(1); c.act('reload', false); c.step(120); } out.push(heap()); }
+    return { minutes: +(c.read().tick / 3600).toFixed(1), heapMB: out, geometries: c.read().geometries, textures: c.read().textures };
+  })));
+  await browser.close();
 }
-const mem = await page.evaluate(async () => {
-  const c = window.__COLD__, out = [], heap = () => { window.gc?.(); return +(performance.memory.usedJSHeapSize / 1048576).toFixed(1); };
-  c.game.view.render = () => undefined; // simulation, effects and events only, so many minutes fit in seconds
-  for (let k = 0; k < 5; k++) { for (let i = 0; i < 40; i++) { const s = (i % 4) + 1; c.act(`slot${s}`, true); c.step(1); c.act(`slot${s}`, false); c.step(90); c.act('fire', true); c.step(40); c.act('fire', false); c.game.level.sim.arms.resupply(); c.act('reload', true); c.step(1); c.act('reload', false); c.step(120); } out.push(heap()); }
-  return { minutes: +(c.read().tick / 3600).toFixed(1), heapMB: out, geometries: c.read().geometries, textures: c.read().textures };
-});
-console.log('memory', JSON.stringify(mem));
-await browser.close(); await server.close();
+await end(0);

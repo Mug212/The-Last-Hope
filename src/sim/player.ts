@@ -43,6 +43,10 @@ export class Player {
   dead = false;
   /** Set by the arms: aiming and heavy handling slow him down. */
   aiming = false;
+  /** Pulling a body along: slow, and only the pistol in the free hand. */
+  dragging = false;
+  /** 0..1, the shawl drawn over him while he lies still. */
+  shawl = 0;
 
   private airPeak = 0;
   private lastGroundY = 0;
@@ -69,7 +73,7 @@ export class Player {
     this.eye = this.prevEye = tuning.body.eyeStand;
     this.lean = this.prevLean = this.dip = this.prevDip = this.third = this.prevThird = 0;
     this.health = tuning.body.health; this.syringes = tuning.body.syringes; this.healing = -1;
-    this.stamina = tuning.move.stamina; this.dead = false; this.running = false; this.tired = false;
+    this.stamina = tuning.move.stamina; this.dead = false; this.dragging = false; this.shawl = 0; this.running = false; this.tired = false;
     this.airPeak = p.y; this.lastGroundY = p.y; this.grounded = true;
     this.phys.setHeight(this.pos, tuning.body.stand);
     this.phys.place(this.pos);
@@ -82,8 +86,9 @@ export class Player {
     return this.stance === 'stand' ? tuning.body.eyeStand : this.stance === 'crouch' ? tuning.body.eyeCrouch : tuning.body.eyeProne;
   }
 
-  /** 0 hidden, 1 a standing man walking. Light and shawl multiply this in Phase 2. */
-  get visibility(): number {
+  /** 0 hidden, 1 a standing man walking. Light multiplies this where the guards look. */
+  get visibility(): number { return this.shape * (this.gait === 'still' ? tuning.move.stillVis : 1) * lerp(1, tuning.move.shawlVis, this.shawl); }
+  private get shape(): number {
     const m = tuning.move;
     if (this.gait === 'run') return m.run.vis;
     if (this.gait === 'sprint') return m.sprint.vis;
@@ -104,6 +109,8 @@ export class Player {
     this.dip += this.dipVel * dt;
     if (this.dead) { this.eye = damp(this.eye, 0.25, 4, dt); return; }
     this.heal(cmd, dt);
+    const still = this.stance === 'prone' && this.gait === 'still' && this.traversal === 'none' && !cmd.fire;
+    this.shawl = still ? Math.min(1, this.shawl + dt / tuning.move.shawlTime) : 0;
     switch (this.traversal) {
       case 'none': this.walk(cmd, dt); break;
       case 'mantle': this.stepMantle(dt); break;
@@ -180,6 +187,7 @@ export class Player {
     else if (Math.abs(cmd.moveX) > 0.5 && gait !== 'sprint') sp *= m.strafeScale;
     if (this.aiming && gait !== 'prone') sp *= m.aimScale;
     if (this.healing >= 0) sp = Math.min(sp, 1.4);
+    if (this.dragging) sp = Math.min(sp, m.dragSpeed);
     if (Math.abs(this.lean) > 0.3) sp *= 0.6;
     const s = Math.sin(this.yaw), c = Math.cos(this.yaw);
     const l = Math.hypot(cmd.moveX, cmd.moveZ) || 1;
@@ -249,15 +257,17 @@ export class Player {
     if (drop > b.fallHurt) this.hurt(((drop - b.fallHurt) / (b.fallKill - b.fallHurt)) * b.health);
   }
 
-  hurt(amount: number): void {
+  /** `from` is where the harm came from, so the screen can say which side. */
+  hurt(amount: number, from?: V3): void {
+    if (this.dead) return;
     this.health = Math.max(0, this.health - amount);
-    this.bus.emit('hurt', { amount, health: this.health });
-    if (this.health <= 0) this.die();
+    this.bus.emit('hurt', from ? { amount, health: this.health, from } : { amount, health: this.health });
+    if (this.health <= 0) this.die(from ? 'bullet' : 'fall');
   }
-  private die(): void {
+  private die(cause: 'fall' | 'bullet' = 'fall'): void {
     if (this.dead) return;
     this.health = 0; this.dead = true; this.gait = 'still';
-    this.bus.emit('died', { cause: 'fall' });
+    this.bus.emit('died', { cause });
   }
 
   private stepLean(cmd: Command, dt: number): void {

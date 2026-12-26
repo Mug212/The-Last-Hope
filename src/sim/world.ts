@@ -19,6 +19,9 @@ export type WeaponId = 'sable' | 'shepherd' | 'volk' | 'longinus';
 export type BoltStage = 'lift' | 'pull' | 'push' | 'lock';
 export type ReloadStage = 'start' | 'magOut' | 'magIn' | 'round' | 'release' | 'done';
 export type Zone = 'head' | 'torso' | 'limb' | 'helmet' | 'plate';
+/** Who a hit box or a bullet belongs to. Targets count from 0, guards from GUARD. */
+export const PLAYER = 999, GUARD = 1000;
+export type GuardState = 'Routine' | 'Curious' | 'Investigating' | 'Searching' | 'Combat' | 'Hunting' | 'Uneasy' | 'Surrendered' | 'Dead';
 
 export interface SimEvents {
   shot: { weapon: WeaponId; pos: V3; dir: V3; suppressed: boolean };
@@ -29,7 +32,7 @@ export interface SimEvents {
   mode: { weapon: WeaponId; mode: string };
   swap: { weapon: WeaponId; phase: 'down' | 'up' };
   aim: { on: boolean };
-  impact: { pos: V3; normal: V3; dir: V3; surface: Surface; energy: number; exit: boolean; target: number };
+  impact: { pos: V3; normal: V3; dir: V3; surface: Surface; energy: number; exit: boolean; target: number; owner: number };
   ricochet: { pos: V3; dir: V3 };
   hit: { target: number; kind: string; zone: Zone; damage: number; dist: number; time: number; pos: V3; down: boolean };
   break: { target: number; pos: V3; dir: V3 };
@@ -40,10 +43,26 @@ export interface SimEvents {
   gait: { run: boolean };
   traverse: { kind: 'mantle' | 'ladder' | 'zip' | 'rappel'; phase: 'start' | 'rung' | 'end'; pos: V3 };
   breath: { phase: 'hold' | 'release' | 'gasp' };
-  hurt: { amount: number; health: number };
+  hurt: { amount: number; health: number; from?: V3 };
   heal: { phase: 'start' | 'done' | 'cancel' };
   use: { id: string };
-  died: { cause: 'fall' };
+  died: { cause: 'fall' | 'bullet' };
+  /** Something a guard may notice that is not the player himself. */
+  lamp: { id: number; pos: V3 };
+  drag: { on: boolean };
+  take: { weapon: WeaponId };
+  /** `why` is written for a person reading the debug log. */
+  guard: { id: number; from: GuardState; to: GuardState; why: string };
+  say: { id: number; name: string; text: string; via: 'voice' | 'radio'; pos: V3; loud: boolean };
+  radio: { id: number; phase: 'start' | 'sent' | 'cut'; pos: V3 };
+  guardShot: { id: number; weapon: WeaponId; pos: V3; dir: V3 };
+  guardStep: { id: number; pos: V3; surface: Surface; run: boolean };
+  guardDown: { id: number; pos: V3; dir: V3; how: 'bullet' | 'knife' };
+  helmet: { id: number; pos: V3; dir: V3 };
+  alarm: { on: boolean; pos: V3 };
+  whizz: { pos: V3; speed: number };
+  /** A line he does not cross. The run ends. */
+  shame: { reason: string };
 }
 
 /** One tick of player intent. The simulation never reads a device. */

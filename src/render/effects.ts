@@ -96,6 +96,8 @@ export class Effects {
   private m = new Matrix4(); private q = new Quaternion(); private p = new Vector3(); private s = new Vector3(); private nrm = new Vector3(); private roll = new Quaternion();
   private hit = newHit();
   private flashLeft = 0;
+  /** Where the eye is, for things too small to matter far away. */
+  readonly camera = new Vector3();
 
   constructor(private scene: Scene, private world: StaticWorld, private bullets: Bullets, private targets: TargetsView) {
     this.decals = { hard: new DecalLayer('hard', 96), wood: new DecalLayer('wood', 128), metal: new DecalLayer('metal', 96), soft: new DecalLayer('soft', 96), glass: new DecalLayer('glass', 24) };
@@ -143,7 +145,7 @@ export class Effects {
     }
     if (e.surface === 'metal' || e.surface === 'grating' || (e.surface === 'concrete' && e.energy > 0.5)) this.spark(e.pos, n, e.surface === 'concrete' ? 4 : 12);
     if (l.chunk !== null) for (let i = 0; i < (e.exit ? 2 : 4); i++) this.chunk(e.pos, n, l.chunk, k);
-    if (!noDecal.includes(e.surface) && !(e.surface === 'glass')) this.decal(l.decal, e.pos, n, e.target, e.surface === 'canvas' ? 0.035 : e.surface === 'snow' || e.surface === 'earth' ? 0.2 : 0.09);
+    if (e.target < 999 && !noDecal.includes(e.surface) && e.surface !== 'glass') this.decal(l.decal, e.pos, n, e.target, e.surface === 'canvas' ? 0.035 : e.surface === 'snow' || e.surface === 'earth' ? 0.2 : 0.09);
   }
 
   spark(p: V3, n: V3, count: number): void {
@@ -199,6 +201,18 @@ export class Effects {
       const s = rnd(1, 7) * strength;
       this.dust.spawn(p, dir.x * s + rnd(-0.4, 0.4), dir.y * s + rnd(0, 0.5), dir.z * s + rnd(-0.4, 0.4), -0.25, this.now, rnd(0.5, 1.5), 0.04, rnd(0.25, 0.55) * strength, this.c, suppressed ? 0.1 : 0.2);
     }
+  }
+
+  /** Warm breath in cold air. */
+  breath(p: V3, dir: V3, k: number): void {
+    this.c.set(0xdfe6ec); const s = 0.55 + 0.2 * k;
+    for (let i = 0; i < 3 + k; i++) this.dust.spawn(p, dir.x * s * rnd(0.6, 1.2) + rnd(-0.06, 0.06), dir.y * s + rnd(0, 0.1), dir.z * s * rnd(0.6, 1.2) + rnd(-0.06, 0.06), -0.05, this.now, rnd(0.8, 1.5) * (0.8 + 0.3 * k), 0.035, rnd(0.16, 0.3), this.c, 0.085 * k);
+  }
+
+  /** What rises from a burning barrel. */
+  firesmoke(p: V3): void {
+    this.c.set(0x4a4744); this.p.set(p.x + rnd(-0.12, 0.12), p.y + 0.35, p.z + rnd(-0.12, 0.12)); this.dust.spawn(this.p, rnd(-0.1, 0.1), rnd(1.6, 2.4), rnd(-0.1, 0.1), -0.45, this.now, rnd(2.2, 3.4), 0.12, rnd(0.8, 1.3), this.c, 0.16);
+    if (Math.random() < 0.35) { this.c.setRGB(1, 0.5, 0.16); this.sparks.spawn(this.p, rnd(-0.5, 0.5), rnd(1.2, 3.2), rnd(-0.5, 0.5), -0.5, this.now, rnd(0.5, 1.4), 0.016, 0.006, this.c, 1); }
   }
 
   step(p: V3, surface: Surface): void {
@@ -286,7 +300,7 @@ export class Effects {
   /** Put one of everything on screen for a frame so its shader is compiled before the first shot. */
   warm(at: V3): void {
     const n = { x: 0, y: 1, z: 0 };
-    this.impact({ pos: at, normal: n, dir: { x: 0, y: -1, z: 0 }, surface: 'concrete', energy: 1, exit: false, target: -1 });
+    this.impact({ pos: at, normal: n, dir: { x: 0, y: -1, z: 0 }, surface: 'concrete', energy: 1, exit: false, target: -1, owner: -1 });
     this.spark(at, n, 1); this.muzzle(new Vector3(at.x, at.y, at.z), n, false, 0.01);
   }
 }

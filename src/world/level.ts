@@ -1,17 +1,30 @@
-import { BoxGeometry, BufferAttribute, BufferGeometry, CylinderGeometry, Euler, Matrix4, Quaternion, Vector3 } from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { BoxGeometry, BufferAttribute, BufferGeometry, CylinderGeometry, Euler, IcosahedronGeometry, Matrix4, Quaternion, Vector3 } from 'three';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { DEG, set, v3, type V3 } from '../sim/math';
 import { Physics } from '../sim/physics';
 import { Sim, type SimLevel, type UsePoint } from '../sim/sim';
 import type { Surface } from '../sim/surfaces';
 import type { Acoustic } from '../sim/world';
 import { BvhWorld } from './bvh';
+import { Rng } from '../core/rng';
+import { newHit } from '../sim/world';
+import { isWood, plant, ROCK, scatterRocks, Terrain, TRUNK, type Rock, type Tree } from './terrain';
+import type { Nav } from '../ai/nav';
+import { daylight } from '../sim/lamps';
+import { SUN_DIR } from './sun';
 import { validateLevel, type LevelFile, type SolidSpec } from './schema';
 
 export interface BuiltLevel {
   file: LevelFile; sim: Sim;
-  /** Visible geometry, one per surface, with metre-scaled UVs. */
+  /** Visible geometry, one per surface, with metre-scaled UVs. `cap` is 1 where snow can settle. */
   visual: Map<Surface, BufferGeometry>;
+  terrain: Terrain | null;
+  /** The ground mesh and the number of grid cells across and along. */
+  ground: { geometry: BufferGeometry; cols: number; rows: number } | null;
+  trees: Tree[];
+  rocks: Rock[];
+  /** Everything solid in one mesh. */
+  solid: BufferGeometry;
   acousticAt(p: V3): Acoustic;
 }
 
@@ -39,7 +52,8 @@ function expandStairs(l: LevelFile): SolidSpec[] {
   return out;
 }
 
-export function buildLevel(raw: unknown, seed = 1): BuiltLevel {
+/** `nav` turns the solid geometry into walkable ground: baked on the spot in tests, read from a file in the game. */
+export function buildLevel(raw: unknown, seed = 1, nav?: (solid: BufferGeometry, file: LevelFile) => Nav | null): BuiltLevel {
   const errors = validateLevel(raw);
   if (errors.length) throw new Error(`Level file is not valid:\n${errors.join('\n')}`);
   const file = raw as LevelFile;
@@ -65,13 +79,53 @@ export function buildLevel(raw: unknown, seed = 1): BuiltLevel {
     else phys.addLargeBox(c, v3(s.d[0]! / 2, h / 2, (s.d as number[])[2]! / 2), { x: q.x, y: q.y, z: q.z, w: q.w });
   });
 
+  const terrain = file.terrain ? new Terrain(file.terrain) : null;
+  let ground: BuiltLevel['ground'] = null;
+  if (terrain) {
+    const g = terrain.mesh(), geometry = new BufferGeometry(), n = g.position.length / 3, uv = new Float32Array(n * 2);
+    for (let i = 0; i < n; i++) { uv[i * 2] = g.position[i * 3]!; uv[i * 2 + 1] = g.position[i * 3 + 2]!; }
+    geometry.setAttribute('position', new BufferAttribute(g.position, 3)); geometry.setAttribute('normal', new BufferAttribute(g.normal, 3)); geometry.setAttribute('uv', new BufferAttribute(uv, 2));
+    geometry.setAttribute('solid', new BufferAttribute(new Float32Array(n).fill(surfaceOf.length), 1)); geometry.setIndex(new BufferAttribute(g.index, 1));
+    surfaceOf.push('snow'); all.push(geometry); phys.addMesh(g.position, g.index); ground = { geometry, cols: g.cols, rows: g.rows };
+  }
+  // Trees keep clear of everything built, and of the level places in the ground
+  const keep = solids.map((s) => ({ x: s.p[0], z: s.p[2], r: Math.hypot(s.d[0]!, (s.d as number[])[2] ?? s.d[0]!) / 2 + 2.2 })).filter((k) => k.r < 90);
+  const blocked = (x: number, z: number): boolean => (file.terrain?.flats.some((f) => x > f.r[0] - 4 && x < f.r[2] + 4 && z > f.r[1] - 4 && z < f.r[3] + 4) ?? false) || keep.some((k) => Math.hypot(k.x - x, k.z - z) < k.r);
+  const rng = new Rng(file.terrain?.seed ?? 7), trees = plant(file.pines, terrain, blocked, () => rng.next()), rim = file.terrain?.rim;
+  const trunk = surfaceOf.length; surfaceOf.push('wood');
+  for (const t of trees) {
+    if (rim && (t.x < rim[0] - 30 || t.x > rim[2] + 30 || t.z < rim[1] - 30 || t.z > rim[3] + 30)) continue; // nobody can get there
+    const r = TRUNK[t.kind]! * t.scale, h = (t.kind > 2 ? 9 : 4.5) * t.scale, g = new CylinderGeometry(r * 0.7, r, h, 7).translate(t.x, t.y + h / 2, t.z);
+    g.setAttribute('solid', new BufferAttribute(new Float32Array(g.getAttribute('position').count).fill(trunk), 1)); all.push(g);
+    phys.addCylinder(v3(t.x, t.y + h / 2, t.z), r, h / 2);
+  }
+  const stone = surfaceOf.length; surfaceOf.push('concrete');
+  const rocks = terrain && rim ? scatterRocks(190, rim, terrain, (x, z) => blocked(x, z) || trees.some((t) => Math.abs(t.x - x) < 1.4 && Math.abs(t.z - z) < 1.4), () => rng.next()) : [];
+  for (const r of rocks) {
+    const [w, h, d] = ROCK[r.kind]!, ball = new IcosahedronGeometry(1, 1), g = mergeVertices(ball.deleteAttribute('normal').deleteAttribute('uv') as BufferGeometry); ball.dispose();
+    g.scale((w / 2) * r.scale * 0.88, h * r.scale * 0.94, (d / 2) * r.scale * 0.88).rotateY(r.yaw).translate(r.x, r.y, r.z); g.computeVertexNormals();
+    const n = g.getAttribute('position').count; g.setAttribute('uv', new BufferAttribute(new Float32Array(n * 2), 2)); g.setAttribute('solid', new BufferAttribute(new Float32Array(n).fill(isWood(r.kind) ? trunk : stone), 1)); all.push(g);
+    phys.addMesh(new Float32Array(g.getAttribute('position').array), new Uint32Array(g.index!.array));
+  }
+  const solid = mergeGeometries(all), walk = nav?.(solid, file) ?? null, world = new BvhWorld(solid, surfaceOf);
+
+  // Snow lies on tops that see the sky
+  const hit = newHit();
+  solids.forEach((s, i) => {
+    const g = all[i]!, pos_ = g.getAttribute('position'), nor = g.getAttribute('normal'), cap = new Float32Array(pos_.count);
+    if (s.m !== 'glass' && s.m !== 'fence' && s.m !== 'water' && s.d[1]! > 0.2) for (let k = 0; k < pos_.count; k++) {
+      if (nor.getY(k) < 0.55) continue;
+      const x = pos_.getX(k) + (s.p[0] - pos_.getX(k)) * 0.06, z = pos_.getZ(k) + (s.p[2] - pos_.getZ(k)) * 0.06;
+      cap[k] = world.cast(x, pos_.getY(k) + 0.06, z, 0, 1, 0, 40, hit) ? 0 : 1;
+    }
+    g.setAttribute('cap', new BufferAttribute(cap, 1));
+  });
   const visual = new Map<Surface, BufferGeometry>();
   for (const [k, list] of bySurface) visual.set(k, mergeGeometries(list));
-  const world = new BvhWorld(mergeGeometries(all), surfaceOf);
 
-  const sim = new Sim(phys, world, toSimLevel(file), seed);
+  const sim = new Sim(phys, world, toSimLevel(file, trees), seed, walk);
   return {
-    file, sim, visual,
+    file, sim, visual, terrain, ground, trees, rocks, solid,
     acousticAt: (p) => {
       for (const z of file.zones) {
         if (p.x > z.min[0] && p.x < z.max[0] && p.y > z.min[1] && p.y < z.max[1] && p.z > z.min[2] && p.z < z.max[2]) return z.a;
@@ -81,7 +135,10 @@ export function buildLevel(raw: unknown, seed = 1): BuiltLevel {
   };
 }
 
-function toSimLevel(f: LevelFile): SimLevel {
+/** Height of each young fir's picture at scale 1, from the bake in tools/blender/trees.py. */
+const FIR = [12.136, 11.726, 9.998];
+
+function toSimLevel(f: LevelFile, trees: Tree[]): SimLevel {
   const uses: UsePoint[] = f.uses.map((u) => ({ id: u.id, kind: u.kind, pos: up(u.p), radius: 1.9, label: u.label, hold: u.hold }));
   const fwd = (r: number, k: number): [number, number] => [-Math.sin(r * DEG) * k, -Math.cos(r * DEG) * k];
   const ladders = f.ladders.map((l) => ({ id: l.id, base: up(l.p), yaw: l.r * DEG, height: l.h }));
@@ -94,5 +151,9 @@ function toSimLevel(f: LevelFile): SimLevel {
   for (const z of ziplines) uses.push({ id: z.id, kind: 'zip', pos: v3(z.a.x, z.a.y - 2.2, z.a.z), radius: 1.8, label: 'Ride the zipline', hold: 0, ref: z });
   const rappels = f.rappels.map((r) => ({ id: r.id, top: up(r.p), yaw: r.r * DEG, height: r.h }));
   for (const r of rappels) uses.push({ id: r.id, kind: 'rappel', pos: { ...r.top }, radius: 1.8, label: 'Clip on and rappel', hold: 0, ref: r });
-  return { spawn: up(f.spawn), spawnYaw: f.spawnYaw * DEG, wind: up(f.wind), ladders, ziplines, rappels, targets: f.targets, uses };
+  return { spawn: up(f.spawn), spawnYaw: f.spawnYaw * DEG, wind: up(f.wind), ladders, ziplines, rappels, targets: f.targets, uses,
+    lamps: f.lamps.map((l) => ({ p: up(l.p), range: l.range, fire: l.fire })), roofs: (f.covers ?? []).map((c) => ({ min: up(c.min), max: up(c.max), sky: c.sky })), day: daylight(f.day?.sky, f.day?.sun, SUN_DIR),
+    guards: (f.guards ?? []).map((g) => ({ ...g, route: g.route.map((s) => ({ p: up(s.p), yaw: s.yaw === undefined ? null : s.yaw * DEG, wait: s.wait, do: s.do, bed: s.bed ? up(s.bed) : null })) })),
+    alarms: (f.alarms ?? []).map(up), hides: (f.hides ?? []).map((h) => ({ id: h.id, pos: up(h.p), label: h.label })), chatter: f.chatter ?? [], kit: f.kit ?? null,
+    firs: f.nav ? trees.filter((t) => t.kind < 3 && t.x > f.nav![0] - 60 && t.x < f.nav![2] + 60 && t.z > f.nav![1] - 60 && t.z < f.nav![3] + 60).map((t) => ({ x: t.x, y: t.y, z: t.z, kind: t.kind, h: t.scale * FIR[t.kind]! })) : [] };
 }

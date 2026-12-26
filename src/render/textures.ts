@@ -7,33 +7,6 @@ const canvas = (w: number, h: number): [HTMLCanvasElement, CanvasRenderingContex
 /** Visual-only randomness. The simulation has its own seeded generator. */
 const rnd = (a = 1, b = 0): number => b + Math.random() * (a - b);
 
-/** One metre grid with half-metre ticks and light grain: scale you can read at a glance. */
-export function gridTexture(): CanvasTexture {
-  const [c, g] = canvas(256, 256);
-  g.fillStyle = '#e4e4e4'; g.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 2600; i++) { g.fillStyle = `rgba(${rnd() > 0.5 ? '0,0,0' : '255,255,255'},${rnd(0.05)})`; g.fillRect(rnd(256), rnd(256), rnd(3, 1), rnd(3, 1)); }
-  g.strokeStyle = 'rgba(0,0,0,.09)'; g.lineWidth = 1; g.strokeRect(0.5, 0.5, 128, 128); g.strokeRect(128.5, 128.5, 128, 128);
-  g.strokeStyle = 'rgba(0,0,0,.30)'; g.lineWidth = 3; g.strokeRect(0, 0, 256, 256);
-  const t = new CanvasTexture(c); t.wrapS = t.wrapT = RepeatWrapping; t.colorSpace = SRGBColorSpace; t.anisotropy = 8;
-  return t;
-}
-
-export function snowTexture(): CanvasTexture {
-  const [c, g] = canvas(256, 256);
-  g.fillStyle = '#f0f2f4'; g.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 90; i++) {
-    const x = rnd(256), y = rnd(256), r = rnd(38, 8);
-    for (const [ox, oy] of [[0, 0], [256, 0], [-256, 0], [0, 256], [0, -256]] as const) {
-      const f = g.createRadialGradient(x + ox, y + oy, 0, x + ox, y + oy, r);
-      f.addColorStop(0, i % 2 ? 'rgba(150,165,185,.10)' : 'rgba(255,255,255,.16)'); f.addColorStop(1, 'rgba(255,255,255,0)');
-      g.fillStyle = f; g.fillRect(x + ox - r, y + oy - r, r * 2, r * 2);
-    }
-  }
-  for (let i = 0; i < 1500; i++) { g.fillStyle = `rgba(90,105,130,${rnd(0.12)})`; g.fillRect(rnd(256), rnd(256), 1, 1); }
-  const t = new CanvasTexture(c); t.wrapS = t.wrapT = RepeatWrapping; t.repeat.set(0.24, 0.24); t.colorSpace = SRGBColorSpace; t.anisotropy = 8;
-  return t;
-}
-
 /** Diamond wire mesh with alpha. */
 export function fenceTexture(): CanvasTexture {
   const [c, g] = canvas(128, 128);

@@ -15,6 +15,8 @@ export interface Gun {
   /** Rounds in the fitted magazine, null when it is out of the gun. */
   mag: number | null;
   /** Rounds in each spare magazine. */
+  /** He has it with him. */
+  owned: boolean;
   pouch: number[];
   /** Loose rounds, for an internal magazine. */
   loose: number;
@@ -35,6 +37,8 @@ const newView = (): GunView => ({
 
 const STAGES: BoltStage[] = ['lift', 'pull', 'push', 'lock'];
 
+/** What he carries at the start: spare magazines, or loose rounds for The Shepherd. A weapon left out has to be taken. */
+export type Kit = Partial<Record<WeaponId, number>>;
 export class Arms {
   readonly guns: Record<WeaponId, Gun>;
   current: Gun;
@@ -71,17 +75,18 @@ export class Arms {
 
   constructor(
     private player: Player, private bullets: Bullets, private world: StaticWorld,
-    private bus: Bus<SimEvents>, private rng: Rng,
+    private bus: Bus<SimEvents>, private rng: Rng, private kit: Kit | null = null,
   ) {
     this.guns = Object.fromEntries(weaponList.map((w) => [w.id, this.fresh(w)])) as Record<WeaponId, Gun>;
     this.current = this.guns.shepherd;
   }
 
   private fresh(def: WeaponDef): Gun {
+    const spare = this.kit ? this.kit[def.id] ?? 0 : def.spare;
     return {
-      def, chamber: 'live', mag: def.internal ? def.mag - 1 : def.mag,
-      pouch: def.internal ? [] : Array.from({ length: def.spare }, () => def.mag),
-      loose: def.internal ? def.spare : 0, auto: def.action === 'auto',
+      def, owned: !this.kit || this.kit[def.id] !== undefined, chamber: 'live', mag: def.internal ? def.mag - 1 : def.mag,
+      pouch: def.internal ? [] : Array.from({ length: spare }, () => def.mag),
+      loose: def.internal ? spare : 0, auto: def.action === 'auto',
     };
   }
 
@@ -101,6 +106,13 @@ export class Arms {
     this.breath = tuning.aim.breath; this.gasp = 0;
     Object.assign(this.view, newView()); Object.assign(this.prev, newView());
     this.view.lowered = this.prev.lowered = 1;
+  }
+
+  /** Taken from a soldier: his weapon if Yusuf has none like it, and one magazine either way. */
+  take(id: WeaponId): void {
+    const g = this.guns[id]; if (g.def.internal) g.loose += g.def.mag; else g.pouch.push(g.def.mag);
+    if (!g.owned) { g.owned = true; g.pouch.pop(); }
+    this.bus.emit('take', { weapon: id });
   }
 
   /** Rounds that can be fired without reloading. */
@@ -193,7 +205,7 @@ export class Arms {
     this.time += dt;
     if (cmd.slot) {
       const to = bySlot(cmd.slot);
-      if (to && to.id !== (this.next ?? g).def.id && !p.busy) {
+      if (to && to.id !== (this.next ?? g).def.id && !p.busy && this.guns[to.id].owned) {
         this.next = this.guns[to.id];
         if (this.phase !== 'holster') { this.enter('holster'); this.bus.emit('swap', { weapon: d.id, phase: 'down' }); }
       }

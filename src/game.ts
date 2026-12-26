@@ -1,18 +1,24 @@
 import { Vector3 } from 'three';
-import yard from '../missions/yard/level.json';
 import { AudioEngine } from './audio/engine';
 import { Input } from './core/input';
 import { FixedLoop } from './core/loop';
 import { hasWebGL2, lockPointer, touchOnly, unlockPointer } from './core/safe';
 import { loadSettings } from './core/settings';
 import { StateMachine } from './core/state';
+import { loadAssets } from './render/assets';
 import { View } from './render/view';
+import type { Nav } from './ai/nav';
 import { initPhysics } from './sim/physics';
 import { clamp } from './sim/math';
 import { Ui } from './ui/ui';
 import { buildLevel, type BuiltLevel } from './world/level';
+import { bakeNav, fingerprint, initNav, loadNav, stampOf } from './world/nav';
+import { placeFor, places } from './world/places';
 
 const pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+const asked = new URLSearchParams(location.search);
+/** A file from this site, tried twice. */
+const bytes = async (url: string): Promise<Uint8Array> => { const get = async (): Promise<Uint8Array> => { const r = await fetch(url); if (!r.ok) throw new Error(`Could not load ${url}`); return new Uint8Array(await r.arrayBuffer()); }; return get().catch(get); };
 
 /** Joins the simulation to screen, speakers and hands. */
 export class Game {
@@ -22,6 +28,7 @@ export class Game {
   readonly loop = new FixedLoop();
   readonly audio = new AudioEngine();
   readonly ui: Ui;
+  readonly place = placeFor(asked.get('place'));
   level!: BuiltLevel;
   view!: View;
   /** Tests drive the game without a locked pointer. */
@@ -29,32 +36,37 @@ export class Game {
   /** Tests advance time by hand. */
   manual = false;
   private last = 0;
-  private deadT = 0;
+  private deadT = 0; private deadFor = 2; private quiet = false;
   private hideT = 0;
   private lost = false;
-  private debug: ((dt: number) => void) | null = null;
+  private debug: ((dt: number) => void) | null = null; private overlay: (() => void) | null = null;
   private fwd = new Vector3(); private up = new Vector3(); private p = new Vector3(); private v = new Vector3();
 
   constructor(private canvas: HTMLCanvasElement, root: HTMLElement) {
-    this.ui = new Ui(root, this.settings, this.input, { play: () => void this.enter(), resume: () => void this.resume(), quit: () => this.quit(), changed: () => this.applySettings() });
+    this.ui = new Ui(root, this.settings, this.input, { play: () => void this.enter(), resume: () => void this.resume(), quit: () => this.quit(), changed: () => this.applySettings(), go: (id) => { const u = new URL(location.href); u.searchParams.set('place', id); location.assign(u); } }, this.place, places.filter((p) => p !== this.place));
     this.state.onChange((to) => this.onState(to));
   }
 
   async boot(): Promise<void> {
     if (touchOnly()) { this.ui.stop('This game needs a mouse and keyboard', 'Open it on a desktop or laptop computer.'); return; }
     if (!hasWebGL2()) { this.ui.stop('This browser cannot draw the game', 'It needs WebGL 2. Update your browser, or turn on hardware acceleration in its settings.'); return; }
-    this.ui.progress(0.05, 'Preparing the range');
+    this.ui.progress(0.05, 'Preparing the valley');
     await document.fonts?.load('600 40px "Saira Condensed"').catch(() => undefined);
-    await initPhysics(); this.ui.progress(0.12, 'Building the yard'); await pause(0);
-    this.level = buildLevel(yard);
-    this.view = new View(this.canvas, this.level, this.settings); this.view.menuCam = true;
-    this.wire(); this.ui.progress(0.3, 'Warming up'); await pause(0);
+    const ground = this.place.nav, [assets, walk] = await Promise.all([loadAssets((f) => this.ui.progress(0.05 + 0.3 * f, 'Loading the valley'), this.settings.quality === 'low'), ground ? bytes(ground) : null, ground ? initNav() : null, initPhysics()]);
+    this.ui.progress(0.36, 'Building the place'); await pause(0);
+    this.level = buildLevel(this.place.raw, Number(asked.get('seed')) || (import.meta.env.DEV ? 1 : Date.now() % 1e6), walk ? (solid, file): Nav => {
+      if (import.meta.env.DEV && stampOf(walk) !== fingerprint(solid, file)) { console.warn(`${file.name}: the walkable ground is out of date. Run npm run nav`); return bakeNav(solid, file); }
+      return loadNav(walk, file.nav!);
+    } : undefined);
+    this.view = new View(this.canvas, this.level, this.settings, assets); this.view.menuCam = true;
+    this.wire(); this.ui.progress(0.45, 'Warming up'); await pause(0);
     await this.view.warm();
-    this.audio.attach(this.level);
-    this.view.effects.onCasingLand = (p, s, w) => this.audio.casing(p, s, w);
+    this.audio.attach(this.level); this.ui.hud.alerts.attach(this.level.sim);
+    this.view.effects.onCasingLand = (p, s, w) => this.audio.casing(p, s, w); this.view.soldiers.onDrop = (p, s, h, what) => this.audio.drop(p, s, h, what);
     this.last = performance.now(); requestAnimationFrame(this.frame);
-    await this.audio.synthesise((f) => this.ui.progress(0.35 + 0.65 * Math.min(f, 0.999), 'Making the sounds'));
-    if (new URLSearchParams(location.search).has('debug')) { const { debugPanel } = await import('./ui/debug'); this.debug = debugPanel(this.ui.element, this.level.sim, this.view); }
+    if (!(import.meta.env.DEV && asked.has('mute'))) await this.audio.synthesise((f) => this.ui.progress(0.5 + 0.5 * Math.min(f, 0.999), 'Making the sounds'));
+    if (asked.has('debug')) { const { debugPanel } = await import('./ui/debug'); this.debug = debugPanel(this.ui.element, this.level.sim, this.view); }
+    if (import.meta.env.DEV || asked.has('debug')) { const { aiOverlay } = await import('./ui/aiDebug'); this.overlay = aiOverlay(this.ui.element, this.level.sim, this.view); }
     this.state.go('MENU'); this.ui.progress(1, 'Ready. Headphones help.');
   }
 
@@ -65,7 +77,7 @@ export class Game {
     document.addEventListener('pointerlockchange', () => { if (this.needsLock && document.pointerLockElement !== this.canvas) this.pauseNow(); });
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.pauseNow(); });
     this.canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.lost = true; this.pauseNow(); this.ui.pauseReason('The graphics driver stopped', 'Waiting for it to come back. Nothing is lost.', false); });
-    this.canvas.addEventListener('webglcontextrestored', () => { this.lost = false; this.view.applySettings(); this.ui.pauseReason('Paused', 'The graphics are back.'); });
+    this.canvas.addEventListener('webglcontextrestored', () => { this.lost = false; this.view.restore(); this.ui.pauseReason('Paused', 'The graphics are back.'); });
 
     bus.on('shot', (e) => {
       view.gunPoint('muzzle', this.p); const big = e.weapon === 'longinus' ? 1.5 : e.weapon === 'shepherd' ? 1.2 : e.weapon === 'volk' ? 0.8 : 0.4;
@@ -84,8 +96,13 @@ export class Game {
     bus.on('use', (e) => { if (e.id === 'bell') for (const t of this.level.sim.targets.list) view.effects.forget(t.id); });
     const names: Record<string, string> = { paper: 'Paper', mover: 'Moving paper', gong: 'Gong', popper: 'Plate', dummy: 'Dummy', can: 'Can', bottle: 'Bottle', pane: 'Glass' };
     bus.on('hit', (e) => view.note(`${names[e.kind] ?? e.kind}, ${e.dist.toFixed(0)} m, ${e.time.toFixed(2)} s${e.damage ? `, ${e.zone} ${e.damage.toFixed(0)}` : e.zone === 'helmet' ? ', helmet off' : ''}${e.kind === 'dummy' && e.down ? ', down' : ''}`));
-    bus.on('died', () => { this.deadT = 0; this.state.go('DEAD'); });
+    bus.on('died', () => this.end(2.4));
+    bus.on('shame', (e) => this.end(5.5, `${e.reason} Yusuf does not harm a man who has given up.`));
   }
+
+  /** The try is over. The place is made ready again behind the dark. */
+  private end(seconds: number, why = ''): void { if (!this.state.go('DEAD')) return; this.deadT = 0; this.deadFor = seconds; this.ui.fade(true, why); }
+  private again(): void { this.level.sim.respawn(); this.level.sim.targets.resetAll(); this.ui.hud.alerts.clear(); this.quiet = false; }
 
   private applySettings(): void { this.view?.applySettings(); this.audio.setVolume(this.settings.volume); this.input.release(); }
 
@@ -95,7 +112,7 @@ export class Game {
     const lock = this.grab(); // must start inside the click
     await this.audio.start(this.settings.volume).catch(() => false);
     const ok = await lock; this.ui.busy(false);
-    this.level.sim.respawn(); this.level.sim.targets.resetAll(); this.view.menuCam = false; this.loop.reset();
+    this.again(); this.view.menuCam = false; this.loop.reset();
     if (this.lost) { this.state.go('PAUSED'); return; }
     if (ok) this.state.go('PLAYING'); else { this.state.go('PAUSED'); this.ui.pauseReason('Ready', 'The browser did not hand over the mouse. Press Resume.'); }
   }
@@ -114,7 +131,6 @@ export class Game {
     if (to === 'PLAYING') { this.ui.show('none'); this.ui.hud.poke(); this.audio.suspend(false); this.loop.reset(); }
     if (to === 'PAUSED') { this.ui.show('pause'); this.audio.suspend(true); if (this.needsLock) unlockPointer(); }
     if (to === 'MENU') { this.ui.show('main'); this.audio.suspend(true); }
-    if (to === 'DEAD') this.ui.fade(true);
   }
 
   private frame = (now: number): void => {
@@ -123,7 +139,8 @@ export class Game {
     if (!this.manual) this.advance(dt);
   };
 
-  advance(dt: number): void {
+  /** `draw` false moves everything but skips the picture, for tools that jump ahead. */
+  advance(dt: number, draw = true): void {
     const s = this.state.current, sim = this.level.sim, playing = s === 'PLAYING';
     if (this.lost) return;
     let alpha = 1;
@@ -133,16 +150,17 @@ export class Game {
       this.view.model.fire = this.input.cmd.fire;
       alpha = this.loop.advance(dt, () => { sim.step(this.input.take1()); this.input.done(); });
     }
-    if (s === 'DEAD') { // The range is practice, not a mission: he simply starts again
-      this.deadT += dt; if (this.deadT > 2) { sim.respawn(); this.ui.fade(false); this.state.go('PLAYING'); }
+    if (s === 'DEAD') { // These places are practice, not missions: he simply starts again
+      this.deadT += dt; if (this.deadT > this.deadFor) { this.again(); this.ui.fade(false); this.state.go('PLAYING'); }
     }
+    if (playing && !this.quiet && sim.guards.list.length && sim.guards.left === 0) { this.quiet = true; this.ui.hud.alerts.tell(`${this.level.file.title} is quiet.`, 9); }
     if (s === 'PAUSED' && (this.hideT += dt) < 0.25) return; // a paused game does not need every frame
     this.hideT = 0;
     this.view.update(alpha, playing || s === 'MENU' || s === 'BOOT' || s === 'DEAD' ? dt : 0, this.input.pendingYaw, this.input.pendingPitch);
-    this.view.render();
+    if (draw) this.view.render();
     const cam = this.view.camera; cam.getWorldDirection(this.fwd); this.up.set(0, 1, 0).applyQuaternion(cam.quaternion);
     this.audio.update(cam.position, this.fwd, this.up, this.level.acousticAt(sim.player.pos), sim.player.stamina / 8, sim.player.gait === 'sprint', dt);
-    if (playing || s === 'DEAD') this.ui.hud.update(sim, dt, this.view.fov, playing);
-    this.debug?.(dt);
+    if (playing || s === 'DEAD') { this.ui.hud.update(sim, dt, this.view.fov, playing); this.ui.hud.alerts.update(sim, sim.player.yaw + this.input.pendingYaw, dt); }
+    this.debug?.(dt); this.overlay?.();
   }
 }

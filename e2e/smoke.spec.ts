@@ -3,12 +3,13 @@ import { expect, test, type Page } from '@playwright/test';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type W = Window & { __COLD__: any };
 const watch = (page: Page): string[] => { const p: string[] = []; page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') p.push(m.text()); }); page.on('pageerror', (e) => p.push(String(e))); return p; };
-const menu = async (page: Page, url = '/'): Promise<void> => { await page.goto(url); await expect(page.getByRole('button', { name: 'Enter the range' })).toBeEnabled({ timeout: 40000 }); };
+const menu = async (page: Page, url = '/?place=yard&mute', enter = 'Enter the range'): Promise<void> => { await page.goto(url); await expect(page.getByRole('button', { name: enter })).toBeEnabled({ timeout: 40000 }); };
 const read = (page: Page): Promise<any> => page.evaluate(() => (window as unknown as W).__COLD__.read());
 const play = (page: Page): Promise<void> => page.evaluate(() => (window as unknown as W).__COLD__.play());
 
 test('boot, play, shoot every weapon, die, restart, pause, leave', async ({ page }) => {
-  const errors = watch(page); await menu(page); await play(page);
+  test.setTimeout(120000); // two full starts with all sounds
+  const errors = watch(page); await menu(page, '/?place=yard'); await play(page);
   for (const slot of [1, 2, 3, 4]) {
     const r = await page.evaluate((s) => { const c = (window as unknown as W).__COLD__; const n = c.read().shots; c.act(`slot${s}`, true); c.step(1); c.act(`slot${s}`, false); c.step(110); c.act('fire', true); c.step(2); c.act('fire', false); c.step(100); c.act('reload', true); c.step(1); c.act('reload', false); c.step(200); return { ...c.read(), fired: c.read().shots - n }; }, slot);
     expect(r.fired).toBeGreaterThan(0); expect(r.phase).toBe('ready');
@@ -25,6 +26,20 @@ test('boot, play, shoot every weapon, die, restart, pause, leave', async ({ page
   expect((await read(page)).state).toBe('MENU');
   await page.reload(); await menu(page); expect(await page.evaluate(() => (window as unknown as W).__COLD__.game.settings.fov)).toBe(75);
   expect(errors).toEqual([]);
+});
+
+test('outpost: guards talk, fight, win, lose, and a surrendered man is left alone', async ({ page }) => {
+  const errors = watch(page); await menu(page, '/?seed=3', 'Enter the outpost'); await play(page); const cold = <T>(f: (c: any) => T): Promise<T> => page.evaluate(`(${f.toString()})(window.__COLD__)`) as Promise<T>;
+  // Seen in the open: shouts with subtitles, an arc towards the man, hits, and a fresh start after death
+  await cold((c) => { c.teleport(2, 0.02, 20); for (let i = 0; i < 300 && c.read().health === 100; i++) c.step(4); }); expect((await read(page)).health).toBeLessThan(100);
+  await expect(page.locator('.talk p').first()).toBeAttached(); expect(await cold(() => [...document.querySelectorAll('.arcs path')].some((p) => (p as SVGElement).style.opacity !== '0'))).toBe(true);
+  await cold((c) => { for (let i = 0; i < 400 && c.state !== 'DEAD'; i++) c.step(5); }); expect((await read(page)).state).toBe('DEAD'); await cold((c) => c.step(160));
+  const again = await read(page); expect(again).toMatchObject({ state: 'PLAYING', health: 100 }); expect(again.guards.every((g: any) => g.state === 'Routine')).toBe(true); expect(await page.locator('.talk p').count()).toBe(0);
+  // Harming a man with his hands up ends it, with a sentence that says why
+  await cold((c) => { const s = c.game.level.sim, g = c.guard(0); s.guards.surrender(g, 'Test'); c.step(40); s.bullets.fire(s.arms.guns.shepherd.def, { x: g.pos.x, y: 0.75, z: g.pos.z + 3 }, { x: 0, y: 0, z: -1 }); c.step(6); });
+  expect((await read(page)).state).toBe('DEAD'); await expect(page.getByText('Yusuf does not harm a man who has given up.')).toBeVisible(); await cold((c) => c.step(340)); expect((await read(page)).state).toBe('PLAYING');
+  // All five out: it is quiet. Everything falls, drops and lies without a warning in the console
+  await cold((c) => { const G = c.game.level.sim.guards; for (let i = 0; i < 5; i++) { G.kill(c.guard(i), { x: i - 2, y: 0, z: 1 }, 'bullet'); c.step(40); } }); await expect(page.getByText('The outpost is quiet.')).toBeVisible(); expect(errors).toEqual([]);
 });
 
 test('real mouse and keys: lock, look, walk, fire, unlock pauses', async ({ page }) => {
@@ -66,7 +81,9 @@ test('no WebGL 2 gives a clear message', async ({ page }) => {
   await page.goto('/'); await expect(page.getByRole('heading', { name: 'This browser cannot draw the game' })).toBeVisible();
 });
 test('production build: clean console, no test hook, nothing from other servers', async ({ page }) => {
-  const errors = watch(page), outside: string[] = []; page.on('request', (r) => { if (!r.url().startsWith('http://localhost:5175') && !/^(data|blob):/.test(r.url())) outside.push(r.url()); });
-  await menu(page, 'http://localhost:5175/'); expect(await page.evaluate(() => '__COLD__' in window)).toBe(false);
-  await page.getByRole('button', { name: 'Enter the range' }).click(); await page.waitForTimeout(1500); expect(errors).toEqual([]); expect(outside).toEqual([]);
+  const errors = watch(page), outside: string[] = []; page.on('request', (r) => { if (!r.url().startsWith('http://localhost:5185') && !/^(data|blob):/.test(r.url())) outside.push(r.url()); });
+  await menu(page, 'http://localhost:5185/', 'Enter the outpost'); expect(await page.evaluate(() => '__COLD__' in window)).toBe(false);
+  await page.getByRole('button', { name: 'Go to the range' }).click(); await expect(page.getByRole('button', { name: 'Enter the range' })).toBeEnabled({ timeout: 40000 });
+  await page.getByRole('button', { name: 'Go to the outpost' }).click(); await expect(page.getByRole('button', { name: 'Enter the outpost' })).toBeEnabled({ timeout: 40000 });
+  await page.getByRole('button', { name: 'Enter the outpost' }).click(); await page.waitForTimeout(1500); expect(errors).toEqual([]); expect(outside).toEqual([]);
 });

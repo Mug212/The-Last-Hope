@@ -9,11 +9,14 @@ Status and decisions live in `docs/PROGRESS.md`. Read it before starting work, a
 
 | | |
 |---|---|
-| `npm run dev` | Dev server. `?debug` adds the live tuning panel |
+| `npm run dev` | Dev server, no reload on save. `?debug` live tuning, `?place=yard`, `?seed=3`, `?mute`. `F3` shows what guards see |
 | `npm run build` / `npm run preview` | Type-check and bundle to `dist/`, then serve it |
-| `npm test` | Headless Vitest: sim, ballistics, player, level validation |
+| `npm test` | Headless Vitest: sim, ballistics, player, guards, level validation |
 | `npm run smoke` | Playwright: boot, play, pause, blocked storage/audio, context loss, console errors |
-| `npm run shots` | Screenshots into `shots/`. **Open them and look** after visual work |
+| `npm run shots -- name…` | Screenshots into `shots/`. Names with `o_` are the outpost. **Open them and look** after visual work |
+| `npm run perf -- low` | Boot, frame, guard and memory cost. `low`, `medium` or `high` |
+| `npm run nav` | Bakes walkable ground. Run it after moving anything solid |
+| `python tools/levels/outpost.py missions/outpost/level.json` | Writes the outpost's level file. Never edit that file by hand |
 
 ## Architecture rules
 
@@ -28,6 +31,8 @@ Status and decisions live in `docs/PROGRESS.md`. Read it before starting work, a
 - `window.__COLD__` is dev-only and must be absent from the production bundle.
 - No runtime CDN, relative paths only, exact dependency versions.
 - Shadows use `PCFShadowMap`.
+- Models are built by scripts in `tools/blender/` (commands in the README). Change the script, not the `.glb`.
+- Never run Blender and a browser test at the same time on a machine with 8 GB.
 
 ## Content rules that are easy to break
 

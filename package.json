@@ -11,13 +11,16 @@
     "test": "node tools/vitest.mjs run",
     "smoke": "playwright test",
     "shots": "node tools/shots.mjs",
-    "perf": "node tools/perf.mjs"
+    "perf": "node tools/perf.mjs",
+    "nav": "node tools/bake-nav.mjs",
+    "assets:fetch": "node tools/fetch-assets.mjs"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "0.21.0",
     "@fontsource/amiri": "6.0.0",
     "@fontsource/ibm-plex-mono": "6.0.0",
     "@fontsource/saira-condensed": "6.0.0",
+    "recast-navigation": "0.44.0",
     "three": "0.188.0",
     "three-mesh-bvh": "0.10.1"
   },

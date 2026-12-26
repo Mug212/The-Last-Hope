@@ -3,13 +3,16 @@ import { canKeepCtrl, toggleFullscreen } from '../core/safe';
 import { keyName, type Input } from '../core/input';
 import type { Sim } from '../sim/sim';
 import { DEG } from '../sim/math';
+import type { Place } from '../world/places';
+import { Alerts } from './alerts';
 
 type Kids = (Node | string)[];
 export const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> & { cls?: string } = {}, ...kids: Kids): HTMLElementTagNameMap[K] => {
   const n = document.createElement(tag); const { cls, ...rest } = props; Object.assign(n, rest); if (cls) n.className = cls; n.append(...kids); return n;
 };
 
-export interface UiHooks { play(): void; resume(): void; quit(): void; changed(): void }
+export interface UiHooks { play(): void; resume(): void; quit(): void; changed(): void; go(place: string): void }
+const inside = (title: string): string => title.charAt(0).toLowerCase() + title.slice(1);
 
 /** Menus are plain HTML: readable by screen readers, usable by keyboard, never drawn on the canvas. */
 export class Ui {
@@ -17,21 +20,21 @@ export class Ui {
   private main: HTMLElement; private pause: HTMLElement; private settings: HTMLElement; private controls: HTMLElement; private fatal: HTMLElement;
   private bar: HTMLElement; private status: HTMLElement; private playBtn: HTMLButtonElement; private pauseTitle: HTMLElement; private pauseNote: HTMLElement; private resumeBtn: HTMLButtonElement;
   private from: 'main' | 'pause' = 'main';
-  private black = el('div', { cls: 'black' });
+  private black = el('div', { cls: 'black' }); private last = el('p', { cls: 'last' });
 
-  constructor(private root: HTMLElement, private s: Settings, private input: Input, private hooks: UiHooks) {
-    this.hud = new Hud(s);
-    this.bar = el('i'); this.status = el('div', {}, 'Preparing the range');
+  constructor(private root: HTMLElement, private s: Settings, private input: Input, private hooks: UiHooks, here: Place, others: readonly Place[]) {
+    this.hud = new Hud(s); const place = inside(here.title); this.black.append(this.last);
+    this.bar = el('i'); this.status = el('div', {}, `Preparing ${place}`);
     const track = el('div', { cls: 'bar' }, this.bar);
-    this.playBtn = el('button', { type: 'button', disabled: true, onclick: () => hooks.play() }, 'Enter the range');
+    this.playBtn = el('button', { type: 'button', disabled: true, onclick: () => hooks.play() }, `Enter ${place}`);
     this.main = this.screen('menu', el('h1', {}, 'COLD PERIMETER'),
-      el('p', { cls: 'lead' }, 'Phase 1. A grey-box range and climbing yard, four weapons, no enemies. Does shooting feel right?'),
-      el('div', { cls: 'nav' }, this.playBtn, this.btn('Controls', () => this.open('controls', 'main')), this.btn('Settings', () => this.open('settings', 'main'))),
+      el('p', { cls: 'lead' }, here.lead),
+      el('div', { cls: 'nav' }, this.playBtn, ...others.map((o) => this.btn(`Go to ${inside(o.title)}`, () => hooks.go(o.id))), this.btn('Controls', () => this.open('controls', 'main')), this.btn('Settings', () => this.open('settings', 'main'))),
       el('div', { cls: 'foot' }, track, this.status));
     this.pauseTitle = el('h2', {}, 'Paused'); this.pauseNote = el('p', { cls: 'lead', textContent: '' });
     this.resumeBtn = this.btn('Resume', () => hooks.resume());
     this.pause = this.screen('menu', this.pauseTitle, this.pauseNote,
-      el('div', { cls: 'nav' }, this.resumeBtn, this.btn('Controls', () => this.open('controls', 'pause')), this.btn('Settings', () => this.open('settings', 'pause')), this.btn('Leave the range', () => hooks.quit())));
+      el('div', { cls: 'nav' }, this.resumeBtn, this.btn('Controls', () => this.open('controls', 'pause')), this.btn('Settings', () => this.open('settings', 'pause')), this.btn(`Leave ${place}`, () => hooks.quit())));
     this.settings = this.buildSettings(); this.controls = this.buildControls();
     this.fatal = el('div', { cls: 'screen block', hidden: true });
     root.append(this.hud.root, this.black, this.main, this.pause, this.settings, this.controls, this.fatal);
@@ -51,7 +54,8 @@ export class Ui {
   progress(f: number, text: string): void { this.bar.style.width = `${Math.round(f * 100)}%`; this.status.textContent = text; this.bar.parentElement!.hidden = f >= 1; if (f >= 1) this.playBtn.disabled = false; }
   busy(on: boolean): void { this.playBtn.disabled = on; if (on) this.status.textContent = 'Loading sound'; else this.status.textContent = 'Ready. Headphones help.'; }
   pauseReason(title: string, note = '', canResume = true): void { this.pauseTitle.textContent = title; this.pauseNote.textContent = note; this.pauseNote.hidden = !note; this.resumeBtn.disabled = !canResume; }
-  fade(on: boolean): void { this.black.classList.toggle('on', on); }
+  /** The picture goes dark. `why` is shown on it when there is something to say. */
+  fade(on: boolean, why = ''): void { this.black.classList.toggle('on', on); if (on) this.last.textContent = why; }
   stop(title: string, text: string): void { this.fatal.replaceChildren(el('div', {}, el('h2', {}, title), el('p', {}, text))); this.fatal.hidden = false; this.main.hidden = true; }
 
   private save(): void { saveSettings(this.s); this.hooks.changed(); }
@@ -70,7 +74,7 @@ export class Ui {
     const pct = (v: number): string => `${Math.round(v * 100)}%`, x = (v: number): string => v.toFixed(2);
     range('sensitivity', 'Mouse sensitivity', 0.1, 4, 0.05, x); range('scopeSensitivity', 'Sensitivity when aiming', 0.2, 3, 0.05, x);
     range('fov', 'Field of view', 60, 110, 1, (v) => `${v}°`); range('volume', 'Volume', 0, 1, 0.01, pct); range('bob', 'Head movement', 0, 1, 0.05, pct);
-    pick('quality', 'Graphics', [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']]); pick('aim', 'Aim', [['hold', 'Hold'], ['toggle', 'Press']]); pick('crouch', 'Crouch', [['toggle', 'Press'], ['hold', 'Hold']]); pick('lean', 'Lean', [['hold', 'Hold'], ['toggle', 'Press']]); pick('invert', 'Look up and down', [['off', 'Normal'], ['on', 'Inverted']]);
+    pick('quality', 'Graphics', [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']]); pick('subtitles', 'Subtitles', [['on', 'On'], ['off', 'Off']]); pick('arc', 'Suspicion and hit direction', [['on', 'Shown'], ['off', 'Hidden']]); pick('numbers', 'Ammunition and health', [['on', 'Shown'], ['off', 'Hidden']]); pick('aim', 'Aim', [['hold', 'Hold'], ['toggle', 'Press']]); pick('crouch', 'Crouch', [['toggle', 'Press'], ['hold', 'Hold']]); pick('lean', 'Lean', [['hold', 'Hold'], ['toggle', 'Press']]); pick('invert', 'Look up and down', [['off', 'Normal'], ['on', 'Inverted']]);
     const full = el('button', { type: 'button', cls: 'key', onclick: () => { void toggleFullscreen().then((on) => { full.textContent = on ? 'Leave' : 'Enter'; }); } }, 'Enter');
     rows.append(el('div', { cls: 'row' }, el('span', {}, 'Fullscreen'), full));
     return this.wide('Settings', rows);
@@ -107,13 +111,14 @@ export class Ui {
 /** Numbers appear when they change and leave after three seconds. */
 class Hud {
   readonly root: HTMLElement;
+  readonly alerts: Alerts;
   private ammo = el('div', { cls: 'ammo' }); private body = el('div', { cls: 'body' }); private prompt = el('div', { cls: 'prompt' }); private hold = el('i'); private scope = el('div', { cls: 'scope', hidden: true });
   private last = { ammo: '', body: '', prompt: '' };
   private shown = { ammo: 3, body: 3 };
   private svg = '';
   private shadow = { x: 0, y: 0 };
 
-  constructor(private s: Settings) { this.root = el('div', { cls: 'hud', hidden: true }); this.root.append(this.scope, this.ammo, this.body, this.prompt); }
+  constructor(private s: Settings) { this.alerts = new Alerts(s); this.root = el('div', { cls: 'hud', hidden: true }); this.root.append(this.scope, this.alerts.root, this.ammo, this.body, this.prompt); }
   poke(): void { this.shown.ammo = this.shown.body = 3; }
 
   update(sim: Sim, dt: number, fovDeg: number, playing: boolean): void {
@@ -126,11 +131,11 @@ class Hud {
     const bkey = [hp, st, p.syringes, p.running, p.tired, p.healing >= 0].join();
     if (bkey !== this.last.body) { this.last.body = bkey; this.shown.body = 3; this.body.classList.toggle('low', hp <= 35); this.body.replaceChildren(el('b', {}, `${hp}`), el('span', {}, [st, p.running ? 'running' : 'walking', p.tired ? 'out of breath' : ''].filter(Boolean).join(', ')), el('span', {}, p.healing >= 0 ? 'Using a syringe' : `${p.syringes} syringe${p.syringes === 1 ? '' : 's'}`)); }
     this.shown.ammo -= dt; this.shown.body -= dt;
-    this.ammo.style.opacity = this.shown.ammo > 0 ? '1' : '0'; this.body.style.opacity = this.shown.body > 0 || hp <= 35 ? '1' : '0';
+    const show = this.s.numbers === 'on'; this.ammo.style.opacity = show && this.shown.ammo > 0 ? '1' : '0'; this.body.style.opacity = show && (this.shown.body > 0 || hp <= 35) ? '1' : '0';
 
     const f = playing ? sim.focus : null, t = p.traversal, k = this.s.keys;
-    const text = f ? f.label : t === 'ladder' ? 'Let go' : t === 'rappel' ? 'Unclip' : t === 'zip' ? 'Drop' : '', pk = f ? k.interact : k.hop, pkey = text + pk + (f?.hold ?? 0);
-    if (pkey !== this.last.prompt) { this.last.prompt = pkey; this.prompt.replaceChildren(...(text ? [el('kbd', {}, keyName(pk)), el('span', {}, f && f.hold > 0 ? `Hold: ${text.toLowerCase()}` : text), this.hold] : [])); }
+    const text = f ? f.label : t === 'ladder' ? 'Let go' : t === 'rappel' ? 'Unclip' : t === 'zip' ? 'Drop' : '', pk = f ? k.interact : k.hop, tap = f?.tap ?? '', pkey = text + pk + (f?.hold ?? 0) + tap;
+    if (pkey !== this.last.prompt) { this.last.prompt = pkey; this.prompt.replaceChildren(...(text ? [el('kbd', {}, keyName(pk)), el('span', {}, f && f.hold > 0 ? `${tap ? `Tap: ${tap.toLowerCase()}. ` : ''}Hold: ${text.toLowerCase()}` : text), this.hold] : [])); }
     this.hold.style.width = `${sim.holdT * 100}%`;
     this.drawScope(sim, fovDeg);
   }

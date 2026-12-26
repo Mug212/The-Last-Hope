@@ -16,6 +16,10 @@ export class Physics {
   private kcc: RAPIER.KinematicCharacterController;
   private height = tuning.body.stand;
   private moved = { x: 0, y: 0, z: 0 };
+  private next = { x: 0, y: 1, z: 0 };
+  private loose: RAPIER.RigidBody[] = [];
+  /** Something was added or removed since the last full step. */
+  private changed = true;
   grounded = false;
 
   constructor() {
@@ -35,6 +39,7 @@ export class Physics {
   private halfHeight(h: number): number { return Math.max(0.005, h / 2 - tuning.body.radius); }
 
   addBox(c: V3, half: V3, q: { x: number; y: number; z: number; w: number }): RAPIER.Collider {
+    this.changed = true;
     return this.world.createCollider(
       RAPIER.ColliderDesc.cuboid(half.x, half.y, half.z).setTranslation(c.x, c.y, c.z).setRotation(q).setCollisionGroups(groups(STATIC, 0xffff)),
     );
@@ -70,7 +75,14 @@ export class Physics {
     );
   }
 
+  /** Ground or any other fixed surface. */
+  addMesh(position: Float32Array, index: Uint32Array): void {
+    this.changed = true;
+    this.world.createCollider(RAPIER.ColliderDesc.trimesh(position, index, RAPIER.TriMeshFlags.FIX_INTERNAL_EDGES).setCollisionGroups(groups(STATIC, 0xffff)));
+  }
+
   addCylinder(c: V3, radius: number, halfHeight: number): RAPIER.Collider {
+    this.changed = true;
     return this.world.createCollider(
       RAPIER.ColliderDesc.cylinder(halfHeight, radius).setTranslation(c.x, c.y, c.z).setCollisionGroups(groups(STATIC, 0xffff)),
     );
@@ -83,13 +95,14 @@ export class Physics {
     this.world.createCollider(
       RAPIER.ColliderDesc.cylinder(halfHeight, radius).setMass(mass).setFriction(0.7).setRestitution(0.25).setCollisionGroups(groups(PROP, 0xffff)), body,
     );
+    this.loose.push(body); this.changed = true;
     return body;
   }
 
-  remove(c: RAPIER.Collider): void { this.world.removeCollider(c, true); }
+  remove(c: RAPIER.Collider): void { this.world.removeCollider(c, true); this.changed = true; }
 
   place(feet: V3): void {
-    const p = { x: feet.x, y: feet.y + this.height / 2, z: feet.z };
+    const p = this.next; p.x = feet.x; p.y = feet.y + this.height / 2; p.z = feet.z;
     this.body.setTranslation(p, true);
     this.body.setNextKinematicTranslation(p);
     this.world.propagateModifiedBodyPositionsToColliders(); // or the next move starts from the old place
@@ -122,7 +135,7 @@ export class Physics {
     const from = feet.y;
     if (snap && want > 1e-4 && (m.x * dx + m.z * dz) / want < want * 0.6 && this.stepUp(feet, dx, dz, want)) this.grounded = true;
     else set(feet, feet.x + m.x, feet.y + m.y, feet.z + m.z);
-    this.body.setNextKinematicTranslation({ x: feet.x, y: feet.y + this.height / 2, z: feet.z });
+    const p = this.next; p.x = feet.x; p.y = feet.y + this.height / 2; p.z = feet.z; this.body.setNextKinematicTranslation(p);
     return feet.y - from;
   }
 
@@ -155,6 +168,11 @@ export class Physics {
     return true;
   }
 
-  step(): void { this.world.step(); }
+  /** A full step costs over a millisecond in a forest, so it only runs while something loose is moving. */
+  step(): void {
+    let still = !this.changed; for (let i = 0; still && i < this.loose.length; i++) still = this.loose[i]!.isSleeping();
+    if (still) { this.body.setTranslation(this.next, false); this.world.propagateModifiedBodyPositionsToColliders(); return; }
+    this.changed = false; this.world.step();
+  }
   dispose(): void { this.world.free(); }
 }

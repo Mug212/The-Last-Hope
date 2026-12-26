@@ -2,7 +2,21 @@
 
 Automated tests cannot judge these. Tick, date and note the machine.
 
-## Phase 1 gate: feel
+## Phase 2 gate: the five guards
+
+Play **The outpost** with sound on. This decides the project.
+
+- [ ] Reaching the fire unseen feels earned. You held your breath at least once.
+- [ ] Every time you are seen, you know why. No detection feels like cheating.
+- [ ] The arcs and shouts give enough warning to react.
+- [ ] Killing a man in the middle of his radio call is a decision, not luck.
+- [ ] A firefight against three is losable and winnable. They move, take turns and do not aim like machines.
+- [ ] A silent run and a loud run are both possible, and there is more than one way in.
+- [ ] A man putting his hands up makes you stop.
+- [ ] The guards' voices and steps can be placed by ear. **Nobody has listened to these yet.**
+- [ ] They look like people when they walk, talk, search and fall.
+
+## Phase 1: feel
 
 - [ ] **The Shepherd.** The shot is heavy. Working the bolt is satisfying the twentieth time, not only the first.
 - [ ] **Longinus bolt.** Lift, pull, push, lock read as four separate actions. The 400 m hit arrives late enough to wait for.
@@ -23,9 +37,10 @@ Automated tests cannot judge these. Tick, date and note the machine.
 
 ## Hardware
 
-- [ ] Integrated GPU, Low: 30 FPS or more. *Measured here on Intel UHD, headless, 1440×810: about 60 idle, 57 firing.*
-- [ ] GTX 1650, Medium: 60 FPS. **Not measured.** *Intel UHD at 1920×1080 gives about 47.*
+- [ ] Integrated GPU, Low: 30 FPS or more. *See the numbers in `docs/PROGRESS.md`.*
+- [ ] GTX 1650, Medium: 60 FPS. *See the numbers in `docs/PROGRESS.md`.*
 - [ ] RTX 3060, High: 60 FPS or more. **Not measured.**
+- [ ] Integrated GPU, Low, nothing else running: the start never hangs, also when going from the outpost to the range and back.
 - [ ] The first shot after loading does not stutter.
 - [ ] 45 minutes of play: memory in the browser's task manager stays flat. *Only the simulation has been tested, for 14 minutes, and it was flat.*
 

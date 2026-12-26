@@ -31,18 +31,29 @@ select, .key { background: #1c2630; border: 1px solid #3a4753; padding: .2rem .7
 .key:hover, select:hover { border-color: var(--lamp); } .key.wait { border-color: var(--lamp); color: var(--lamp); }
 .note { color: var(--lamp); min-height: 1.6rem; margin-bottom: 1rem; }
 
-.hud { position: absolute; inset: 0; text-shadow: 0 1px 3px rgba(0, 0, 0, .75); }
+.hud { position: absolute; inset: 0; --dim: #dfe4e6; text-shadow: 0 0 2px rgba(0, 0, 0, .9), 0 1px 4px rgba(0, 0, 0, .85), 0 0 12px rgba(0, 0, 0, .5); }
 .hud > div { position: absolute; transition: opacity .5s; }
 .ammo { right: 2.4rem; bottom: 1.8rem; text-align: right; } .ammo b { font-size: 2.5rem; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; } .ammo b i { font-style: normal; font-size: 1.3rem; color: var(--dim); margin-left: .5rem; }
 .ammo span { display: block; color: var(--dim); } .ammo .empty { color: var(--red); }
 .body { left: 2.4rem; bottom: 1.8rem; } .body b { font-size: 2.5rem; font-weight: 600; line-height: 1; } .body span { display: block; color: var(--dim); } .body.low b { color: var(--red); }
-.prompt { left: 50%; bottom: 24%; transform: translateX(-50%); display: flex; align-items: center; gap: .6rem; font-size: 1.2rem; } .prompt kbd { font: inherit; font-weight: 600; border: 1px solid currentColor; border-radius: 3px; padding: 0 .5rem; background: rgba(var(--night), .55); }
+.prompt { left: 50%; bottom: 37%; transform: translateX(-50%); display: flex; align-items: center; gap: .6rem; font-size: 1.2rem; } .prompt kbd { font: inherit; font-weight: 600; border: 1px solid currentColor; border-radius: 3px; padding: 0 .5rem; background: rgba(var(--night), .55); }
 .prompt i { display: block; position: absolute; left: 0; bottom: -.5rem; height: 3px; background: var(--lamp); }
 
+/* What he hears and who is growing suspicious */
+.hud > .alerts { inset: 0; } .alerts > * { position: absolute; }
+.arcs { left: 50%; top: 50%; width: min(400px, 62vh); height: min(400px, 62vh); transform: translate(-50%, -50%); overflow: visible; }
+.arcs path { fill: none; stroke: var(--ink); stroke-width: 2.5; stroke-linecap: round; transition: opacity .25s; filter: drop-shadow(0 0 1px rgba(0, 0, 0, .9)) drop-shadow(0 0 3px rgba(0, 0, 0, .55)); }
+.arcs .sure { stroke: var(--lamp); stroke-width: 4; } .arcs .seen { stroke: var(--red); stroke-width: 6; } .arcs .hurt { stroke: var(--red); stroke-width: 11; stroke-linecap: butt; }
+.talk { left: 50%; bottom: 5.2rem; transform: translateX(-50%); width: min(44rem, 86vw); text-align: center; font-size: 1.25rem; line-height: 1.5; }
+.talk p { transition: opacity .3s; } .talk p > * { position: relative; } .talk p { width: fit-content; margin: .15rem auto; padding: .05rem .8rem; background: linear-gradient(90deg, transparent, rgba(var(--night), .62) 9%, rgba(var(--night), .62) 91%, transparent); } .talk .off { opacity: 0; } .talk b { font-weight: 600; color: var(--lamp); margin-right: .3rem; } .talk .way { display: inline-block; font-style: normal; font-size: .72em; color: var(--lamp); margin-right: .6rem; vertical-align: .12em; }
+.talk .radio { font: 400 1.02rem/1.6 'IBM Plex Mono', monospace; }
+.news { left: 50%; top: 17%; transform: translateX(-50%); font-size: 1.6rem; font-weight: 600; text-align: center; opacity: 0; transition: opacity .8s; width: min(40rem, 90vw); } .news.on { opacity: 1; }
+
 .scope { position: absolute; inset: 0; } .scope svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-.black { position: absolute; inset: 0; background: #05070a; opacity: 0; transition: opacity 1.1s; } .black.on { opacity: 1; }
+.black { position: absolute; inset: 0; background: #05070a; opacity: 0; transition: opacity 1.1s; } .black.on { opacity: 1; } .black { display: grid; place-items: center; } .last { font-size: 1.6rem; max-width: 34rem; text-align: center; padding: 2rem; }
+.ai { position: absolute; inset: 0; } .ailog { position: absolute; left: .6rem; top: .6rem; max-width: 46rem; white-space: pre-wrap; font: 12px/1.5 'IBM Plex Mono', monospace; color: #bcd4c4; background: rgba(var(--night), .72); padding: .6rem .8rem; }
 .block { background: rgb(var(--night)); align-items: center; justify-content: center; padding: 2rem; } .block div { max-width: 34rem; } .block p { color: var(--dim); font-size: 1.2rem; margin-top: .8rem; }
 
 .debug { position: absolute; right: .6rem; top: .6rem; bottom: .6rem; width: 21rem; overflow: auto; pointer-events: auto; background: rgba(var(--night), .9); font: 12px/1.5 'IBM Plex Mono', monospace; padding: .7rem; }
 .debug pre { font: inherit; white-space: pre-wrap; color: #bcd4c4; margin-bottom: .5rem; } .debug summary { cursor: pointer; color: var(--lamp); padding: .15rem 0; } .debug label { display: flex; justify-content: space-between; gap: .5rem; } .debug input { width: 6rem; background: #1c2630; border: 1px solid #33404c; padding: 0 .3rem; font: inherit; } .debug button { background: #1c2630; border: 1px solid #3a4753; font: inherit; padding: .1rem .6rem; cursor: pointer; margin: .4rem .4rem .4rem 0; }
-@media (prefers-reduced-motion: reduce) { .hud > div, .black { transition-duration: .01s; } }
+@media (prefers-reduced-motion: reduce) { .hud > div, .black, .arcs path, .talk p, .news { transition-duration: .01s; } }

@@ -30,10 +30,10 @@ export class HitVolumes {
   add(v: HitVolume): HitVolume { this.list.push(v); return v; }
 
   /** Nearest box entered from outside within `max`. The returned object is reused. */
-  cast(o: V3, d: V3, max: number): VolumeHit | null {
+  cast(o: V3, d: V3, max: number, skip = -1): VolumeHit | null {
     let best = max, found = false;
     for (const v of this.list) {
-      if (!v.enabled) continue;
+      if (!v.enabled || v.owner === skip) continue;
       const rx = v.center.x - o.x, ry = v.center.y - o.y, rz = v.center.z - o.z;
       const along = rx * d.x + ry * d.y + rz * d.z;
       const rad = v.half.x + v.half.y + v.half.z;
@@ -58,6 +58,8 @@ export class HitVolumes {
     if (t2 < this.hi) this.hi = t2;
     return this.lo <= this.hi;
   }
+
+  remove(owner: number): void { for (let i = this.list.length - 1; i >= 0; i--) if (this.list[i]!.owner === owner) this.list.splice(i, 1); }
 
   normalAt(v: HitVolume, p: V3, out: V3): V3 {
     const rx = p.x - v.center.x, ry = p.y - v.center.y, rz = p.z - v.center.z;

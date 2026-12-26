@@ -13,16 +13,16 @@ export const defaultKeys: Record<Action, string> = {
 };
 export interface Settings {
   sensitivity: number; scopeSensitivity: number; fov: number; volume: number; bob: number;
-  quality: 'low' | 'medium' | 'high'; aim: 'hold' | 'toggle'; crouch: 'hold' | 'toggle'; lean: 'hold' | 'toggle'; invert: 'off' | 'on';
+  quality: 'low' | 'medium' | 'high'; subtitles: 'on' | 'off'; arc: 'on' | 'off'; numbers: 'on' | 'off'; aim: 'hold' | 'toggle'; crouch: 'hold' | 'toggle'; lean: 'hold' | 'toggle'; invert: 'off' | 'on';
   keys: Record<Action, string>;
 }
 export const defaults = (): Settings => ({
-  sensitivity: 1, scopeSensitivity: 1, fov: 90, volume: 0.8, bob: 1, quality: 'medium', aim: 'hold', crouch: 'toggle', lean: 'hold', invert: 'off', keys: { ...defaultKeys },
+  sensitivity: 1, scopeSensitivity: 1, fov: 90, volume: 0.8, bob: 1, quality: 'medium', subtitles: 'on', arc: 'on', numbers: 'on', aim: 'hold', crouch: 'toggle', lean: 'hold', invert: 'off', keys: { ...defaultKeys },
 });
 
 const KEY = 'cold-perimeter/settings', VERSION = 1;
 const range: Partial<Record<keyof Settings, [number, number]>> = { sensitivity: [0.1, 4], scopeSensitivity: [0.2, 3], fov: [60, 110], volume: [0, 1], bob: [0, 1] };
-const choice: Partial<Record<keyof Settings, string[]>> = { quality: ['low', 'medium', 'high'], aim: ['hold', 'toggle'], crouch: ['hold', 'toggle'], lean: ['hold', 'toggle'], invert: ['off', 'on'] };
+const choice: Partial<Record<keyof Settings, string[]>> = { quality: ['low', 'medium', 'high'], subtitles: ['on', 'off'], arc: ['on', 'off'], numbers: ['on', 'off'], aim: ['hold', 'toggle'], crouch: ['hold', 'toggle'], lean: ['hold', 'toggle'], invert: ['off', 'on'] };
 
 /** Accepts anything and returns usable settings. A corrupt save falls back field by field. */
 export function parseSettings(text: string | null): Settings {

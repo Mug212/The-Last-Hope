@@ -3,12 +3,14 @@ import type { Rng } from '../core/rng';
 import { tuning } from '../config/tuning';
 import { DEG, clamp, copy, normalize, set, v3, type V3 } from './math';
 import { surfaces } from './surfaces';
-import { newHit, type SimEvents, type StaticWorld, type WeaponId } from './world';
+import { newHit, PLAYER, type SimEvents, type StaticWorld, type WeaponId } from './world';
 import type { WeaponDef } from './weapons';
 import type { HitVolume, HitVolumes } from './volumes';
 
 export interface Bullet {
   active: boolean; id: number; weapon: WeaponId;
+  /** Who fired. A round never hits its own shooter. */
+  owner: number;
   pos: V3; prev: V3; vel: V3; origin: V3;
   v0: number; drag: number; damage: number; pen: number;
   travelled: number; time: number; ricochets: number;
@@ -77,6 +79,7 @@ export class Bullets {
   readonly pool: Bullet[] = [];
   readonly wind = v3();
   private nextId = 1;
+  private owner = PLAYER;
   private hit = newHit();
   private dir = v3();
   private point = v3();
@@ -88,16 +91,16 @@ export class Bullets {
   ) {
     for (let i = 0; i < size; i++) {
       this.pool.push({
-        active: false, id: 0, weapon: 'sable', pos: v3(), prev: v3(), vel: v3(), origin: v3(),
+        active: false, id: 0, weapon: 'sable', owner: PLAYER, pos: v3(), prev: v3(), vel: v3(), origin: v3(),
         v0: 1, drag: 0, damage: 0, pen: 0, travelled: 0, time: 0, ricochets: 0,
       });
     }
   }
 
-  fire(w: WeaponDef, origin: V3, dir: V3): void {
+  fire(w: WeaponDef, origin: V3, dir: V3, owner = PLAYER): void {
     let b = this.pool.find((x) => !x.active);
     if (!b) b = this.pool.reduce((a, c) => (c.time > a.time ? c : a));
-    b.active = true; b.id = this.nextId++; b.weapon = w.id;
+    b.active = true; b.id = this.nextId++; b.weapon = w.id; b.owner = owner;
     copy(b.pos, origin); copy(b.prev, origin); copy(b.origin, origin);
     set(b.vel, dir.x * w.muzzle, dir.y * w.muzzle, dir.z * w.muzzle);
     b.v0 = w.muzzle; b.drag = w.drag; b.damage = w.damage; b.pen = w.pen;
@@ -109,7 +112,7 @@ export class Bullets {
   }
 
   private stepOne(b: Bullet, dt: number): void {
-    copy(b.prev, b.pos);
+    copy(b.prev, b.pos); this.owner = b.owner;
     bulletAccel(acc, b.vel, b.drag, this.wind);
     const d = this.dir;
     set(d, b.vel.x * dt + 0.5 * acc.x * dt * dt, b.vel.y * dt + 0.5 * acc.y * dt * dt, b.vel.z * dt + 0.5 * acc.z * dt * dt);
@@ -120,7 +123,7 @@ export class Bullets {
 
     for (let i = 0; i < 10 && left > 1e-4 && b.active; i++) {
       const world = this.world.cast(b.pos.x, b.pos.y, b.pos.z, d.x, d.y, d.z, left, this.hit);
-      const vol = this.volumes.cast(b.pos, d, world ? this.hit.dist : left);
+      const vol = this.volumes.cast(b.pos, d, world ? this.hit.dist : left, b.owner);
       if (!world && !vol) { this.advance(b, d, left); left = 0; break; }
       const at = vol ? vol.enter : this.hit.dist;
       this.advance(b, d, at);
@@ -214,7 +217,7 @@ export class Bullets {
   }
 
   private emitImpact(surface: keyof typeof surfaces, dir: V3, energy: number, exit: boolean, target: number): void {
-    this.bus.emit('impact', { pos: { ...this.point }, normal: { ...this.normal }, dir: { ...dir }, surface, energy, exit, target });
+    this.bus.emit('impact', { pos: { ...this.point }, normal: { ...this.normal }, dir: { ...dir }, surface, energy, exit, target, owner: this.owner });
   }
 
   clear(): void { for (const b of this.pool) b.active = false; }
