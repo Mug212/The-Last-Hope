@@ -1,0 +1,13 @@
+{
+  "note": "Raw CC0 sources from polyhaven.com. `npm run assets:fetch` downloads them into assets/source/ (not committed) and writes the rows in assets/LICENSES.md.",
+  "hdris": { "table_mountain_1_puresky": "4k" },
+  "textures": {
+    "snow_02": "2k", "concrete_wall_008": "2k", "concrete_floor_worn_001": "1k", "weathered_planks": "2k", "green_metal_rust": "1k", "metal_grate_rusty": "1k",
+    "gravel_floor_02": "1k", "brown_mud_leaves_01": "1k", "withered_grass": "1k", "brown_mud_rocks_01": "1k", "rock_face_03": "2k", "aerial_rocks_02": "2k",
+    "hessian_230": "1k", "brown_leather": "1k", "poly_wool_herringbone": "1k", "denim_fabric": "1k", "rusty_metal_02": "1k"
+  },
+  "models": {
+    "fir_tree_01": "1k", "fir_sapling_medium": "1k", "bolt_action_rifle_7_62": "2k", "service_pistol": "2k", "boulder_01": "1k", "rock_moss_set_01": "1k", "rock_moss_set_02": "1k",
+    "tree_stump_01": "1k", "dead_tree_trunk": "1k", "dry_branches_medium_01": "1k", "grass_medium_01": "1k", "concrete_road_barrier_02": "1k"
+  }
+}
